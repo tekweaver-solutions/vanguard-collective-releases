@@ -89,8 +89,10 @@ def mission_errors(events, streams, ahead_days):
         div = derive.as_int(p.get("divergences"))
         # UI-3 (UC-12, register row 602): a verify the stop evaluator's reading of that same run admits (admits true, so the
         # card's blocking is false) is no error -- in no list and no count; the verify cards show the evaluator's reading. A
-        # verify with no admitting reading stays an error exactly as RELEASE-5 group B (RB-7) made it.
-        ev = derive.verify_reading(events, v)
+        # verify with no admitting reading stays an error exactly as RELEASE-5 group B (RB-7) made it. RELEASE-6 R6-17 (row 649,
+        # ruling (n)): where no evaluator reading of the run exists, a verify_admitted line naming it -- the LAM runner's gate
+        # admitted it -- is read the same way (derive.RUNNER_ADMISSION_RULE); the evaluator's reading leads where it exists.
+        ev, _ = derive.verify_admission(events, v)
         adm = ev is not None and ev["admits"] and p.get("verdict") != "PASS"
         if not adm and div is not None and div > 0:
             out.append(_error("testimony_conflict", v, "the last mission verify (verdict %s) found %d divergence(s) between testimony and the runner's anchors" % (p.get("verdict"), div),

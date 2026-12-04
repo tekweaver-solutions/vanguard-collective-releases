@@ -1,4 +1,4 @@
-# Vanguard Collective 1.3.3 -- the operator's guide
+# Vanguard Collective 1.3.4 -- the operator's guide
 
 This guide says what the parts of the framework are, what each one records, who may write it, and
 how to read what the acceptance instruments say about it. It does not repeat the procedures: the
@@ -65,7 +65,11 @@ this by naming ONE gate it is waiting on. It does not place a holding file and d
 - **The line.** The seat writes the first line of `.mission-runtime\lam\STATUS.md` as
   `OPERATOR WAIT gate <kind> <id> <minted|settled>`, and nothing else on that line. `<kind>` is one of push,
   amendment-material, dispatch, supersession, completion-acceptance or reclose. `<id>` is the gate's id. `settled`
-  applies to push only.
+  applies to push only. From 1.3.4 a tool writes it: `python tools/lam/seat.py head --root . --line-file <file> --place-wait`
+  places the line file's lines, the wait first, at the head of `STATUS.md`, every prior byte kept beneath them, by the
+  grammar it reads from the evaluator's own file. It refuses a line that grammar refuses, a wait above a HANDOFF head
+  or above a standing wait line, and a `STATUS.md` that does not exist, which it does not make; the gate and the
+  release record it does not read, so a wait they rule out is still refused by the evaluator at the stop.
 - **The stop.** While the condition is unmet, the stop is admitted: the verdict is `AWAITING_OPERATOR` (exit 7 by
   hand). The verdict's `operator_wait` list names the wait, its gate and what was read.
 
@@ -165,7 +169,11 @@ The mission lives in two planes in the project root.
 - `dispatches\` -- one immutable artifact per worker dispatch: the work's entire input (its
   assertion targets, base commit, suite command, model class, tool scope, budget and goal
   condition). The worker's handoff is written beside it as `<id>.handoff.yaml`, and a superseded
-  dispatch carries a supersession marker beside it.
+  dispatch carries a supersession marker beside it. A dispatch's author also writes into it that the
+  worker checks its handoff before it exits, with
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools/lam/handoff-check.ps1 .mission/dispatches/<id>.handoff.yaml`,
+  which applies the runner's own handoff check and exits 0 only where that check finds no problem.
+  The runner adds nothing to a worker's prompt, so the dispatch is the only place a worker learns of it.
 - `handoffs\`, `inputs\`, `amendments\` -- further mission records.
 - `validator-results\` -- one result per validator attempt: the validator, the assertions it
   judged, its verdict, the commit it judged and the evidence for each assertion.
@@ -503,10 +511,11 @@ failure). A count line whose numbers no instrument could print is not read at al
 **Why skips are expected on a fresh project.** A skip names an environment, not a defect.
 A full reading of a fresh install of 1.3.3 -- a new git project with a bare origin, the install from the ZIP
 with the Python set, `mission init`, `mission smoke` (MET), `mission register`, the smoke mission built, the container
-engine up -- failed nothing, and read as below. WP-1 to WP-6 were read on a fresh install of an earlier build of 1.3.3,
-whose installed files differ from this release's only in `tests\lam\instrument-WP-7.ps1` and the verify spec
+engine up -- failed nothing, and read as below: read at 1.3.3. WP-1 to WP-6 were read on a fresh install of an earlier
+build of 1.3.3, whose installed files differ from 1.3.3's only in `tests\lam\instrument-WP-7.ps1` and the verify spec
 (`docs\framework\mission-verify-spec.md`), neither of which those six run or read; WP-7 was read on a fresh install of
-this release's ZIP. WP-7's members are F-0, U-1 to U-53, V-1 to V-20 and L-1 to L-16.
+1.3.3's ZIP. WP-7's members are F-0, U-1 to U-53, V-1 to V-20 and L-1 to L-16. The same reading of a fresh install of
+1.3.4's ZIP is the operator's, taken before 1.3.4 is tagged; its figures are not in this guide.
 
 | instrument | passed | skipped (by name) | read on |
 |---|---|---|---|
@@ -516,13 +525,13 @@ this release's ZIP. WP-7's members are F-0, U-1 to U-53, V-1 to V-20 and L-1 to 
 | WP-4 | 67 of 70 | T-42, T-53, T-54 | the earlier build |
 | WP-5 | 10 of 10 | none | the earlier build |
 | WP-6 | 13 of 13 | none | the earlier build |
-| WP-7 | 26 of 90 | V-1 to V-20, L-1 to L-16, F-0, U-4, U-5, U-10, U-13 to U-16, U-20, U-21, U-24 to U-29, U-32, U-35, U-38, U-41, U-43, U-45, U-47 to U-52 | this release's ZIP |
+| WP-7 | 26 of 90 | V-1 to V-20, L-1 to L-16, F-0, U-4, U-5, U-10, U-13 to U-16, U-20, U-21, U-24 to U-29, U-32, U-35, U-38, U-41, U-43, U-45, U-47 to U-52 | 1.3.3's ZIP |
 
-With the container engine down -- read at 1.3.1, on a fresh install of 1.3.1, and not taken again for 1.3.2 or 1.3.3,
-since no file either changed reads the engine -- WP-3 read 69 of 77 with 8 named skips -- **C-1aw** skipped in
+With the container engine down -- read at 1.3.1, on a fresh install of 1.3.1, and not taken again for 1.3.2, 1.3.3 or
+1.3.4, since no file any of them changed reads the engine -- WP-3 read 69 of 77 with 8 named skips -- **C-1aw** skipped in
 place of C-1bd, which it then measured -- and WP-5, WP-6 and WP-7's F-0 and U-1 to U-52 as with the engine up (10 of
 10, 13 of 13, and 25 passed with 28 skipped). Without the Python set -- read at 1.3.2, on a fresh install of 1.3.2, and
-not taken again for 1.3.3, since `install.ps1` and every file it runs are 1.3.2's; WP-5, WP-6 and WP-7's F-0 and U-1 to
+not taken again for 1.3.3 or 1.3.4, since `install.ps1` and every file it runs are 1.3.2's; WP-5, WP-6 and WP-7's F-0 and U-1 to
 U-52 read -- WP-5 and WP-6 read the same, and WP-7 skips eleven members more -- the members that need the Python set:
 U-19, U-22, U-30, U-31, U-33, U-34, U-39, U-40, U-42, U-44 and U-46. Each skip carries its reason on its face:
 
@@ -539,6 +548,8 @@ U-19, U-22, U-30, U-31, U-33, U-34, U-39, U-40, U-42, U-44 and U-46. Each skip c
 - **The release tree's `mission.ps1` and `VERSION` not installed: WP-7 F-0, U-4, U-5, U-10, U-13 to U-16 and U-25.** Their fixtures
   are fresh checkouts `mission.ps1 init` makes, and one reads `VERSION`; the members that read only the smoke
   mission are measured.
+- **The runner's pytest files not installed: WP-2 R-59, R-60 and R-61, WP-7 U-54 (from 1.3.4).** Each reads one of
+  them under `tools\tests\cli\`, which the framework repository keeps for itself and does not install.
 - **`mission.ps1` not installed: WP-7 U-28, U-29 and U-52.** Each runs the release tree's `mission.ps1`.
 - **The project's own `.gitignore`: WP-7 U-27.** It reads the release tree's `.gitignore`,
   which is not installed; an installed project's is its own.

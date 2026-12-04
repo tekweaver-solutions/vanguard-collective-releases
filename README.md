@@ -23,10 +23,13 @@ hooks and lifecycle commands now append. Version 1.2.0 was the licence release. 
 mission proved, round by round, and how long it took, and a session's end came to be written by a SessionEnd hook. In
 1.3.2, which replaced 1.3.1, a private release, the dashboard's Python set got a folder of its own (`tools\ui\.venv`),
 the dashboard came to read what the mission's own record holds -- closed work keeping its verdict once its result file
-is removed -- and a seat could stop to wait on one act of the operator's. The current release is 1.3.3: the
-dashboard's pages brought to what the feed records -- milestone times observed at snapshots, and the verify cards led
-by the stop evaluator's reading, which now reaches the feed -- and the dispatch runner keeping the validators archive;
-its notes are [docs/RELEASE-NOTES-v1.3.3.md](docs/RELEASE-NOTES-v1.3.3.md), known limits first.
+is removed -- and a seat could stop to wait on one act of the operator's. In 1.3.3 the dashboard's pages were brought
+to what the feed records -- milestone times observed at snapshots, and the verify cards led by the stop evaluator's
+reading, which reached the feed -- and the dispatch runner came to keep the validators archive. The current release is
+1.3.4, a patch: the dispatch runner writes its own lines to the feed, a worker can check its handoff and its commits
+are read for an attribution line, the stop evaluator's text keeps a web address whole and a credential out, the seat
+tool writes the operator-wait line, and the dashboard's counts read one figure each; its notes are
+[docs/RELEASE-NOTES-v1.3.4.md](docs/RELEASE-NOTES-v1.3.4.md), known limits first.
 
 New to the framework? Start with [docs/QUICKSTART.md](docs/QUICKSTART.md), then read the operator's
 guide, [docs/framework/vanguard-collective-user-guide.md](docs/framework/vanguard-collective-user-guide.md).
@@ -46,7 +49,7 @@ guide, [docs/framework/vanguard-collective-user-guide.md](docs/framework/vanguar
 
 Beside these, `tools/framework/` holds the first-generation hooks the next generation delegates to,
 and `tools/mission-*.ps1` are the mission lifecycle commands. What is installed into a project is
-exactly the set the release's `provenance/manifest.jsonl` defines (387 files in the release, `ui/dist/`
+exactly the set the release's `provenance/manifest.jsonl` defines (388 files in the release, `ui/dist/`
 and `THIRD-PARTY-NOTICES` among them); `provenance/` and this repository's own files are not installed.
 
 ## Prerequisites

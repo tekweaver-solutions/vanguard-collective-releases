@@ -27,7 +27,8 @@
 >
 > **Nature & path.** A framework-ADR (a standalone `adr-0NN` file), not the mid-mission amendment ceremony. The three
 > admitted-stop arms before it were each admitted by a numbered amendment to the first host's acceptance record,
-> which is not in this tree. The amendment this form needs is drafted, unnumbered, in the last section.
+> which is not in this tree. The amendment this form needs is in the last section, accepted (release 1.3.4) and held
+> in this record, unnumbered: no amendment to the acceptance record is owed for it.
 
 ## Context
 
@@ -546,9 +547,9 @@ and shipping sentences known to be wrong.
 - **N-b and N-c** are not taken by the ruling: N-c (the VOID wording for a D-4 triple the operator settled) is
   stated under D-4; N-b (W-26's narrower coverage) is now in W-26's own description.
 
-## Draft acceptance amendment (UNNUMBERED; for the acceptance record, which is not in this tree)
+## Acceptance amendment (ACCEPTED; held in this record, unnumbered -- no amendment to the acceptance record is owed)
 
-> **Amendment [number to be assigned by the operator] -- the operator-wait stop (ADR-046).**
+> **Amendment -- the operator-wait stop (ADR-046). Accepted with release 1.3.4; this record holds the accepted text.**
 >
 > **C-1.** Detector type `operator_wait_present`. The FIRST line of `.mission-runtime/lam/STATUS.md`, read as the
 > handoff arm reads it, `OPERATOR WAIT gate <kind> <id> <minted|settled>` (settled for push only), admits a stop with
@@ -562,3 +563,13 @@ and shipping sentences known to be wrong.
 > ..., and the hook blocks on `NOT_MET` alone."
 >
 > **C-3.** Unamended: a HALT outranks it.
+>
+> **The writer.** An installed tool now writes the line: `tools/lam/seat.py head --place-wait` (release 1.3.4) places
+> it as the first line of `.mission-runtime/lam/STATUS.md`, every prior byte kept beneath it, under that tool's head
+> law (one temporary file, one replace, the result proved). It reads the grammar from the evaluator's own file, never
+> restating it, and refuses a line that grammar refuses, a wait above a HANDOFF head and a second wait above a
+> standing one; the gate and the release record stay the evaluator's to read at the stop. The reader -- the grammar,
+> R2, R5, the admission and its record -- is not changed by it.
+>
+> **The use.** The form was used three times on a live mission's arc; each use was admitted, and each was released by
+> the console's own act.

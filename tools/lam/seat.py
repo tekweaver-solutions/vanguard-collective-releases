@@ -87,7 +87,8 @@ SUBCOMMANDS
       such a name where it leads. A file of the copy the system marks HIDDEN is a MISMATCH, as it is to his line,
       whose Get-Item does not see it. An --exclude is the bare name of ONE top-level folder of DIR, and one that names
       none is REFUSED.
-  head --root R --line-file F (--replace-handoff | --place-handoff) [--predecessor-brief B] [--expect-sha256 S]
+  head --root R --line-file F (--replace-handoff | --place-handoff | --place-wait) [--predecessor-brief B]
+       [--expect-sha256 S]
       THE STATUS HEAD. Prepends the lines of F to R/.mission-runtime/lam/STATUS.md and leaves every prior byte
       beneath them. The lines are the caller's bytes but for THREE tokens this tool fills from its own clock at the
       write: {CLOCKMS}, and {SEAM_FROM_FIRST} and {SEAM_FROM_END} -- the spans from the two stamps of the line
@@ -97,7 +98,17 @@ SUBCOMMANDS
       OPERATOR WAIT.
       --place-handoff is the outgoing seat's: the new line 1 must be a HANDOFF head in the evaluator's own form,
       holding no token, whose two digests are the brief's, re-hashed -- the brief a FILE: a device's name, which
-      reads as no bytes, is REFUSED. The write is ONE temporary file of one fixed
+      reads as no bytes, is REFUSED.
+      --place-wait is the seat's that waits on the operator (ADR-046; RELEASE-6, row 633): the new line 1 must be
+      `OPERATOR WAIT gate <kind> <id> <state>` in THE EVALUATOR's GRAMMAR, ONE DEFINITION -- read at each run from
+      the stop evaluator beside this file (mission-goal-check.ps1, the file the Stop hook runs), never restated here:
+      its kinds, the two it refuses, its id rule and bound, its conditions and the kinds its settle condition is for; a statement
+      of it this tool does not find exactly once REFUSES the wait by name. REFUSED besides: a line the evaluator
+      would refuse by that grammar; line 1 of STATUS.md a HANDOFF head (a wait above it would be admitted the stop
+      the handoff charter withholds) or a wait line already (a second wait is not placed over a standing one); a
+      STATUS.md that opens with a UTF-16 or UTF-32 mark, which the evaluator decodes and this tool does not, never
+      rewritten. The gate and the release record are the evaluator's to read at the stop: a wait in the grammar is
+      placed whatever they hold. The write is ONE temporary file of one fixed
       name beside STATUS.md and ONE replace; the admissions record is opened for reading alone. Exit 3 where the
       replace was made and STATUS.md could not then be re-read and proved. TWO LIMITS of "as the evaluator reads
       it": line 1 is read as UTF-8 (a UTF-8 mark passed over), so a STATUS.md that opens with a UTF-16 mark, which
@@ -150,6 +161,31 @@ TEMP_NAME = "STATUS.md.seat.tmp"
 # dialect needs: `(?<` to `(?P<`, and `\z` to `\Z`.
 HANDOFF_HEAD_PATTERN = r"\AHANDOFF AT (?<ctx>0|[1-9][0-9]?|100)% (?<lf>[0-9A-Fa-f]{64}); (?<raw>[0-9A-Fa-f]{64}) (?<path>\S.*)\z"
 HANDOFF_HEAD_RX = re.compile(HANDOFF_HEAD_PATTERN.replace("(?<", "(?P<").replace("\\z", "\\Z"))
+# THE WAIT LINE's GRAMMAR IS THE EVALUATOR's, ONE DEFINITION (ADR-046; RELEASE-6, row 633). `head --place-wait` holds
+# no kind, id rule, bound or condition of its own: at each run it reads them from the stop evaluator beside this file,
+# by the nine statements below, each found EXACTLY ONCE in the evaluator's text (the PowerShell single-quoted string
+# and array forms it is written in); where one is not, the wait is REFUSED by name. The tests on what is read are made
+# in the evaluator's order (Get-OperatorWaitDecision), and the two patterns are compiled after the substitution
+# Python's dialect needs, `\z` to `\Z`.
+EVALUATOR_NAME = "mission-goal-check.ps1"
+PS_TEXT = r"'((?:[^']|'')*)'"
+PS_LIST = r"@\(((?:'(?:[^']|'')*'(?:, )?)+)\)"
+WAIT_GRAMMAR_READS = (
+    ("its prefix ($script:WaitAdmittedPrefix)", "prefix", r"^\$script:WaitAdmittedPrefix = " + PS_TEXT + r"\r?$"),
+    ("its kinds ($script:WaitKinds)", "kinds", r"^\$script:WaitKinds = " + PS_LIST + r"\r?$"),
+    ("the kinds its settle condition is for ($script:WaitSettleKinds)", "settle_kinds", r"^\$script:WaitSettleKinds = " + PS_LIST + r"\r?$"),
+    ("its id rule ($script:WaitIdPattern)", "id_pattern", r"^\$script:WaitIdPattern = " + PS_TEXT + r"\r?$"),
+    ("its id bound ($script:WaitIdMax)", "id_max", r"^\$script:WaitIdMax = ([0-9]+)\r?$"),
+    ("the line's form (the match on $odHead)", "form", r"\[regex\]::Match\(\$odHead, " + PS_TEXT + r"\)"),
+    ("the kinds it refuses (the -ccontains test on $odKind)", "refused_kinds", r"if \(" + PS_LIST + r" -ccontains \$odKind\)"),
+    ("its conditions (the -cnotcontains test on $odCond)", "conditions", r"if \(" + PS_LIST + r" -cnotcontains \$odCond\)"),
+    ("the condition held to those kinds (the -ceq test on $odCond)", "settle_condition",
+     r"if \(\(\$odCond -ceq " + PS_TEXT + r"\) -and \(\$script:WaitSettleKinds -cnotcontains \$odKind\)\)"),
+)
+PS_ITEM_RX = re.compile(PS_TEXT)
+# A STATUS.md that opens with one of these marks is decoded by the evaluator and not by this tool (line 1 is read here
+# as UTF-8): --place-wait refuses it by name and never rewrites it. UTF-32 LE opens with UTF-16 LE's two bytes.
+WIDE_MARKS = ((b"\xff\xfe", "UTF-16 LE (or UTF-32 LE)"), (b"\xfe\xff", "UTF-16 BE"), (b"\x00\x00\xfe\xff", "UTF-32 BE"))
 TOKEN_RX = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 STAMP_RX = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\Z")
 VERDICT_WORD_RX = re.compile(r"\A[A-Z][A-Z_]*\Z")
@@ -1001,6 +1037,73 @@ def head_found(root, head, record):
         found.group("ctx"), lf_slot[:8], raw_slot[:8], named, hashed, spent)
 
 
+def wait_grammar():
+    """THE WAIT LINE's GRAMMAR, read from the stop evaluator beside this file (WAIT_GRAMMAR_READS): a dict of what it
+    reads, its path and its sha256. REFUSED by name where the evaluator is absent or unreadable, or a statement is not
+    found exactly once -- this tool then has no grammar, and holds none of its own to fall back on."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), EVALUATOR_NAME)
+    data = read_optional(path, "stop evaluator")
+    if data is None:
+        raise Refused(["no stop evaluator at " + path + ": --place-wait reads the wait line's grammar from it, and "
+                       "holds none of its own"])
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise Refused(["the stop evaluator at " + path + " is not UTF-8 text, so the wait line's grammar cannot be "
+                       "read from it"])
+    got, missing = {}, []
+    for said, key, pattern in WAIT_GRAMMAR_READS:
+        found = re.findall(pattern, text, re.MULTILINE)
+        if len(found) != 1:
+            missing.append("%s, found %d time(s)" % (said, len(found)))
+        else:
+            got[key] = found[0]
+    if missing:
+        raise Refused(["the wait line's grammar could not be read from the stop evaluator at " + path + " (sha256 " +
+                       sha256(data) + "), each statement being read exactly once: " + "; ".join(missing)])
+    text_of = lambda key: got[key].replace("''", "'")
+    grammar = {"path": path, "sha256": sha256(data), "prefix": text_of("prefix"), "id_max": int(got["id_max"]),
+               "settle_condition": text_of("settle_condition")}
+    for key in ("kinds", "settle_kinds", "refused_kinds", "conditions"):
+        grammar[key] = [item.replace("''", "'") for item in PS_ITEM_RX.findall(got[key])]
+    try:
+        grammar["form"] = re.compile(text_of("form").replace("\\z", "\\Z"))
+        grammar["id_rx"] = re.compile(text_of("id_pattern").replace("\\z", "\\Z"))
+    except re.error as exc:
+        raise Refused(["a pattern of the stop evaluator at " + path + " does not compile here (" + str(exc) + ")"])
+    if grammar["form"].groups != 3:
+        raise Refused(["the line's form in the stop evaluator at " + path + " holds %d group(s), not the three "
+                       "<kind> <id> <state> this tool reads" % grammar["form"].groups])
+    return grammar
+
+
+def wait_line_fault(grammar, line):
+    """Why the evaluator would refuse LINE as an OPERATOR WAIT head, by the grammar read from it, in its order
+    (Get-OperatorWaitDecision): (reason, None), or (None, (kind, id, state)) where it would not. The line is read as
+    the evaluator reads line 1, its trailing CR, spaces and tabs dropped."""
+    head = line.rstrip("\r \t")
+    if not head.startswith(grammar["prefix"]):
+        return "does not begin " + grammar["prefix"] + ", so the evaluator reads it as no wait line", None
+    found = grammar["form"].match(head)
+    if not found:
+        return ("is not in the form \"" + grammar["prefix"] + " gate <kind> <id> <state>\": one gate and one "
+                "condition, nothing else"), None
+    kind, ident, state = found.group(1), found.group(2), found.group(3)
+    if kind in grammar["refused_kinds"]:
+        return "names the kind " + kind + ", which is not one a wait may name (" + ", ".join(grammar["refused_kinds"]) + ")", None
+    if kind not in grammar["kinds"]:
+        return "names the kind " + cut(kind, 60) + ", which is not one of " + ", ".join(grammar["kinds"]), None
+    if not grammar["id_rx"].match(ident) or len(ident) > grammar["id_max"]:
+        return ("names the id " + cut(ident, 60) + ", which is not one token of the id rule " + grammar["id_rx"].pattern +
+                " of at most %d characters" % grammar["id_max"]), None
+    if state not in grammar["conditions"]:
+        return "names the condition " + cut(state, 60) + ", which is none of " + ", ".join(grammar["conditions"]), None
+    if state == grammar["settle_condition"] and kind not in grammar["settle_kinds"]:
+        return ("names " + state + " on the kind " + kind + ": " + state + " is a condition of " +
+                ", ".join(grammar["settle_kinds"]) + " gates only"), None
+    return None, (kind, ident, state)
+
+
 def run_head(args):
     root = os.path.abspath(args.root)
     status = os.path.join(root, *STATUS_PARTS)
@@ -1068,6 +1171,30 @@ def run_head(args):
                                ": --replace-handoff places a plain head, which the evaluator reads as no HANDOFF head"
                                " and no OPERATOR WAIT line"])
         said = head_found(root, head, record)
+    elif args.place_wait:
+        # ROW 633: THE WAIT LINE BY A TOOL, the reader untouched. The grammar is the evaluator's, read from its file
+        # (wait_grammar); what this mode adds to it is where the line may go.
+        grammar = wait_grammar()
+        for mark, named in WIDE_MARKS:
+            if old.startswith(mark):
+                raise Refused(["STATUS.md at " + status + " opens with a " + named + " byte-order mark: the evaluator "
+                               "decodes it and this tool reads line 1 as UTF-8, so a wait line placed above its bytes "
+                               "could not be proved to be read as placed -- STATUS.md is not rewritten"])
+        if head.startswith("HANDOFF"):
+            # seat.py's own law above (--replace-handoff): a wait line above a HANDOFF head would be admitted the stop
+            # the handoff charter withholds.
+            raise Refused(["line 1 of STATUS.md begins HANDOFF (it reads: " + cut(head, 120) + "): a wait line placed "
+                           "above a HANDOFF head would be admitted the stop the handoff charter withholds"])
+        if head.startswith(grammar["prefix"]):
+            raise Refused(["line 1 of STATUS.md is a wait line already (it reads: " + cut(head, 120) + "): a second "
+                           "wait is not placed over a standing one"])
+        fault, triple = wait_line_fault(grammar, new_first)
+        if fault:
+            raise Refused(["the new line 1 " + fault + " -- by the evaluator's own grammar, read from " +
+                           grammar["path"] + " (sha256 " + grammar["sha256"][:8] + ")"])
+        said = ("LINE 1 PLACED IS AN OPERATOR WAIT line in the evaluator's grammar, read from %s (sha256 %s): gate %s "
+                "%s %s; line 1 found beneath it: %s" % (grammar["path"], grammar["sha256"][:8], triple[0],
+                                                        triple[1], triple[2], cut(head, 120) if head else "(empty)"))
     else:
         in_first = LINE_TOKEN_RX.findall(new_first)
         if in_first:
@@ -1364,6 +1491,8 @@ def main(argv):
     mode = p_head.add_mutually_exclusive_group(required=True)
     mode.add_argument("--replace-handoff", action="store_true", help="line 1 is a HANDOFF head; place a plain one over it")
     mode.add_argument("--place-handoff", action="store_true", help="place a HANDOFF head whose digests are the brief's")
+    mode.add_argument("--place-wait", action="store_true", help="place an OPERATOR WAIT line in the evaluator's own "
+                      "grammar, read from the evaluator beside this file")
     p_head.add_argument("--predecessor-brief", default=None, help="the brief whose SEAM BASES line the spans are read from")
     p_head.add_argument("--expect-sha256", default=None, help="the sha256 STATUS.md must have before the write")
     p_census = sub.add_parser("census", help="the arc's verdict copies by column, and the seconds REUSED saved")

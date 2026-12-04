@@ -1172,7 +1172,7 @@ switch ($Case) {
     L "(RA-7) relative forms reaching tools\.venv in the release set: $($relHits.Count)"
     foreach ($h in $relHits) { L "  (RA-7) UNEXPLAINED $h" }
     Check "(RA-7) no release-set file reaches tools\.venv by a relative form ($($relForms.Count) forms read); found: $($relHits.Count)" ($relHits.Count -eq 0)
-    $notes = Join-Path $Tagged.root 'docs\RELEASE-NOTES-v1.3.3.md'
+    $notes = Join-Path $Tagged.root 'docs\RELEASE-NOTES-v1.3.4.md'
     if (Test-Path -LiteralPath $notes -PathType Leaf) {
         # JUDGED, NOT ONLY LISTED (validator round 2): each notes line naming tools\.venv must place it as the host's or
         # as an earlier release's -- the line also names tools\ui\.venv, the host, or a release before 1.3.1 -- else it
@@ -1183,11 +1183,11 @@ switch ($Case) {
             if ($ln -notmatch '(?i)tools[\\/]+\.venv') { continue }
             $nAll++
             $ok = $ln -match '(?i)tools[\\/]+ui[\\/]+\.venv|\bhost|\b1\.[0-2]\.\d+\b|\b1\.3\.0\b'
-            L "  (RA-7) docs/RELEASE-NOTES-v1.3.3.md:$i $(if ($ok) { 'ok' } else { 'PLACES THE SET THERE' })  $ln"
+            L "  (RA-7) docs/RELEASE-NOTES-v1.3.4.md:$i $(if ($ok) { 'ok' } else { 'PLACES THE SET THERE' })  $ln"
             if (-not $ok) { $nBad += $i }
         }
-        Check "(RA-7) the 1.3.3 notes: every line naming tools\.venv ($nAll) also names tools\ui\.venv, the host or a release before 1.3.1; failing: $($nBad.Count)$(if ($nBad.Count) { ' (lines ' + ($nBad -join ', ') + ')' })" ($nBad.Count -eq 0)
-    } else { Skip 'SKIPPED BY NAME: (RA-7) docs/RELEASE-NOTES-v1.3.3.md is not in the tree yet (packaging writes it); its lines are not read' }
+        Check "(RA-7) the 1.3.4 notes: every line naming tools\.venv ($nAll) also names tools\ui\.venv, the host or a release before 1.3.1; failing: $($nBad.Count)$(if ($nBad.Count) { ' (lines ' + ($nBad -join ', ') + ')' })" ($nBad.Count -eq 0)
+    } else { Skip 'SKIPPED BY NAME: (RA-7) docs/RELEASE-NOTES-v1.3.4.md is not in the tree yet (packaging writes it); its lines are not read' }
     Check "(RA-7) every tools\.venv / tools/.venv in the release set is explained by file and count; unexplained: $($bad.Count)$(if ($bad.Count) { ' (' + ($bad -join ', ') + ')' })" ($bad.Count -eq 0)
 }
 { $_ -in 'ra9', 'ra15' } {
@@ -1653,7 +1653,9 @@ switch ($Case) {
     # the 1.3.1 notes ship unedited (PK-17) and were read by this member at v1.3.1.
     # UI-3 packaging of 1.3.3: the notes read are the 1.3.3 notes, and the pinned paragraph names 1.3.3; the 1.3.2 notes ship
     # unedited (UP-14) and were read by this member at v1.3.2.
-    $pinned = '**The acceptance instruments under PowerShell 7 (row 538).** The acceptance runner (`tools\lam\lam-instrument-run.ps1`) starts each instrument with `& powershell`, so WP-1, WP-2, WP-3 and WP-4 run under Windows PowerShell 5.1 whatever shell starts the runner. Their reading under a PowerShell 7 host was not taken for 1.3.3, and these notes claim none.'
+    # RELEASE-6 packaging of 1.3.4: the notes read are the 1.3.4 notes, and the pinned paragraph names 1.3.4; the 1.3.3
+    # notes ship unedited (RP-14) and were read by this member at v1.3.3.
+    $pinned = '**The acceptance instruments under PowerShell 7 (row 538).** The acceptance runner (`tools\lam\lam-instrument-run.ps1`) starts each instrument with `& powershell`, so WP-1, WP-2, WP-3 and WP-4 run under Windows PowerShell 5.1 whatever shell starts the runner. Their reading under a PowerShell 7 host was not taken for 1.3.4, and these notes claim none.'
     $pinnedMay = 'The 1.3.0 notes said WP-1 to WP-4 were measured under both shells, and no capture of them under a PowerShell 7 host is held.'
     function Get-Ra11Norm { param([string]$S) return (($S -replace '\s+', ' ').Trim()) }
     function Test-Ra11Notes { param([string]$Text)
@@ -1696,14 +1698,14 @@ switch ($Case) {
         L "(RA-11 in-member) $($c[0]): pinned paragraph $($v.states); claims $($v.claims.Count)$(if ($v.claims.Count) { ' -- ' + ($v.claims -join ' | ') })"
         Check "(RA-11 in-member) $($c[0]) -- $(if ($c[2]) { 'passes' } else { 'fails' })" ($ok -eq $c[2])
     }
-    $notes = Join-Path $Tagged.root 'docs\RELEASE-NOTES-v1.3.3.md'
-    if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { Skip 'SKIPPED BY NAME: (RA-11) docs/RELEASE-NOTES-v1.3.3.md is not in the tree yet (packaging writes it); its paragraphs are not read (the rule above is shown RED and GREEN over texts of its own)' }
+    $notes = Join-Path $Tagged.root 'docs\RELEASE-NOTES-v1.3.4.md'
+    if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { Skip 'SKIPPED BY NAME: (RA-11) docs/RELEASE-NOTES-v1.3.4.md is not in the tree yet (packaging writes it); its paragraphs are not read (the rule above is shown RED and GREEN over texts of its own)' }
     else {
         $v = Test-Ra11Notes ([System.IO.File]::ReadAllText($notes))
-        L "(RA-11) docs/RELEASE-NOTES-v1.3.3.md: the pinned paragraph $($v.states) time(s); claims $($v.claims.Count)"
+        L "(RA-11) docs/RELEASE-NOTES-v1.3.4.md: the pinned paragraph $($v.states) time(s); claims $($v.claims.Count)"
         foreach ($c in $v.claims) { L "  (RA-11) CLAIMS A READING  $c" }
-        Check '(RA-11) the 1.3.3 notes carry the pinned paragraph: the runner pins Windows PowerShell for WP-1..WP-4 and the reading under PowerShell 7 was not taken' ($v.states -ge 1)
-        Check "(RA-11) no other paragraph of the 1.3.3 notes ties the instruments to a shell or reports their verdict or a figure; claiming: $($v.claims.Count)" ($v.claims.Count -eq 0)
+        Check '(RA-11) the 1.3.4 notes carry the pinned paragraph: the runner pins Windows PowerShell for WP-1..WP-4 and the reading under PowerShell 7 was not taken' ($v.states -ge 1)
+        Check "(RA-11) no other paragraph of the 1.3.4 notes ties the instruments to a shell or reports their verdict or a figure; claiming: $($v.claims.Count)" ($v.claims.Count -eq 0)
     }
 }
 'a' {

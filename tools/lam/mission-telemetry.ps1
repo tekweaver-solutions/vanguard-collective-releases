@@ -195,10 +195,27 @@ function ConvertTo-MissionMilestoneStatus {
     return $null
 }
 
+function Get-MissionTelemetryNoCredential {
+    # RELEASE-6, row 620, R6-8b (ruling (z)): A USER NAME, A PASSWORD OR A TOKEN WRITTEN BEFORE THE HOST OF AN ADDRESS IS
+    # WRITTEN -Mark (<credential>). The part is what stands between `://` and the LAST `@` that comes before the first `/`,
+    # `?`, `#`, white space or quote after `://` (R6-8c, amendment 4 D1: a user name may hold an `@` of its own, and the host
+    # begins after the last one) -- with a colon in it or without one (a token may stand alone), whatever the scheme.
+    # Scheme, host, path and everything else are left as they stand.
+    # -PathMark (Get-MissionTelemetryNoHostPath's alone): written in place of -Mark where the part itself holds a drive start
+    # (a letter, a colon and a backslash) or a UNC start (two backslashes) -- where the path scrubber would start a path.
+    param([AllowNull()][string]$Text, [string]$Mark = '<credential>', [string]$PathMark = '')
+    if (-not $Text) { return $Text }
+    return [regex]::Replace($Text, '(?<=://)[^/?#\s''"]+(?=@)', {
+        param($m)
+        if ($PathMark -and ($m.Value -match '[A-Za-z]:\\|\\\\')) { $PathMark } else { $Mark } })
+}
+
 function Get-MissionTelemetryPlainWhy {
     # RELEASE-5 group B (validator round 1): a reason carried into the feed names no absolute path -- the mission root is
     # written <mission root>, the framework's tools folder <tools>.
-    param([AllowNull()][string]$Text, [string]$Root)
+    # RELEASE-6, R6-8b: and no user name, password or token before the host of an address (Get-MissionTelemetryNoCredential).
+    # -KeepCredential is Get-MissionTelemetryNoHostPath's alone: it has written that part already, as a mark of its own.
+    param([AllowNull()][string]$Text, [string]$Root, [switch]$KeepCredential)
     if (-not $Text) { return $Text }
     $t = $Text
     foreach ($p in @(@(
@@ -206,6 +223,7 @@ function Get-MissionTelemetryPlainWhy {
         @($(try { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\', '/') } catch { $null }), '<tools>')))) {
         if ($p[0]) { $t = [regex]::Replace($t, [regex]::Escape($p[0]), $p[1], [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) }
     }
+    if (-not $KeepCredential) { $t = Get-MissionTelemetryNoCredential -Text $t }
     return $t
 }
 
@@ -215,13 +233,30 @@ function Get-MissionTelemetryNoHostPath {
     # text still holds -- a goal file or an evaluator beside the checkout, named in another tool's own message -- is written
     # '<outside the mission root>/<its last name>'. A path is read up to a space, a quote or a bracket, so a folder name
     # holding a space keeps the words after that space (no drive, no folder above them).
+    # RELEASE-6, row 620: AN http OR https ADDRESS IS NO DRIVE. A letter and a colon are read as a drive, as before, except
+    # at ONE place: the p:// of `http://` and the s:// of `https://`, in any letter case, the scheme standing at the start of a
+    # word -- so an http or https address keeps its scheme, host and path. Every other letter-colon with a slash or a
+    # backslash after it is a drive exactly as on v1.3.3 (validator round 1: also C:// after a letter or a digit, and the
+    # scheme of every other address, file:// and smb:// among them); a UNC path is scrubbed as it was.
+    # RELEASE-6, R6-8b (ruling (z)): no user name, password or token before the host of an address, whatever the scheme. The
+    # part is written FIRST, as a mark of letters and digits, which holds no character the path scrubber stops at; where the
+    # part itself held a drive or UNC start, the mark is written as a drive start (Q:\ and the mark), so the scrubber starts
+    # a path there as it did on v1.3.3 (R6-8c, validator round 1). The mark is written <credential> LAST. So what the path
+    # scrubber does to the address is as before, except where the part itself held a character it stops at (( ) < > [ ]), or
+    # held a drive or UNC start after other characters: there the scrubber now reads past the mark, or starts its path at the
+    # part's beginning, and more is removed than on v1.3.3, never less (R6-8c, amendment 4 D2). Written <credential> before
+    # the path scrub, its < would stop a path there and change the leaf of every other scheme.
     param([AllowNull()][string]$Text, [string]$Root)
-    $t = Get-MissionTelemetryPlainWhy -Text $Text -Root $Root
+    if (-not $Text) { return $Text }
+    $mark = 'zqcredential' + [guid]::NewGuid().ToString('N') + 'zq'
+    $t = Get-MissionTelemetryNoCredential -Text $Text -Mark $mark -PathMark ('Q:\' + $mark)
+    $t = Get-MissionTelemetryPlainWhy -Text $t -Root $Root -KeepCredential
     if (-not $t) { return $t }
-    return [regex]::Replace($t, '(?:[A-Za-z]:[\\/]|\\\\)[^\s''"()<>\[\]]*', {
+    $t = [regex]::Replace($t, '(?:(?!(?i:(?<=\bhtt)p://|(?<=\bhttp)s://))[A-Za-z]:[\\/]|\\\\)[^\s''"()<>\[\]]*', {
         param($m)
         $leaf = ($m.Value.TrimEnd('\', '/') -split '[\\/]')[-1]
         '<outside the mission root>/' + $leaf.TrimEnd('.', ',', ';', ':') })
+    return $t.Replace(('Q:\' + $mark), '<credential>').Replace($mark, '<credential>')
 }
 
 function Get-MissionLiftedModule {

@@ -210,7 +210,7 @@ function Write-W7TopThrew { param([string]$Region, $E)
 function Write-W7Close {
     foreach ($id in @($Only)) {
         if (-not $script:checkedIds.ContainsKey($id)) {
-            Check -Id $id -Title 'named by -Only, but this instrument has no such member' -Ok $false -Detail "    members: F-0, U-1..U-53, V-1..V-20, L-1..L-16"
+            Check -Id $id -Title 'named by -Only, but this instrument has no such member' -Ok $false -Detail "    members: F-0, U-1..U-54, V-1..V-20, L-1..L-16"
         }
     }
     Write-Host ""
@@ -225,7 +225,7 @@ function Write-W7Close {
 }
 
 Write-Host "=============================================================================="
-Write-Host " LAM WP-7 INSTRUMENT -- ui (the mission-event telemetry feed, U-1..U-17; the service, V-1..V-20; the dashboard, L-1..L-16; the 1.1.0 dashboard patch, U-18..U-30; UI-2 S1, U-31..U-37; UI-2 S1c, U-38 (where it is read: UI-2 S2 B-13); UI-2 S2, U-39..U-52; UI-3 (1.3.3), U-53)"
+Write-Host " LAM WP-7 INSTRUMENT -- ui (the mission-event telemetry feed, U-1..U-17; the service, V-1..V-20; the dashboard, L-1..L-16; the 1.1.0 dashboard patch, U-18..U-30; UI-2 S1, U-31..U-37; UI-2 S1c, U-38 (where it is read: UI-2 S2 B-13); UI-2 S2, U-39..U-52; UI-3 (1.3.3), U-53; RELEASE-6 (1.3.4), U-54)"
 Write-Host "=============================================================================="
 Write-Host "repo root : $repoRoot"
 Write-Host "HEAD      : $((& git -C $repoRoot rev-parse HEAD 2>$null))"
@@ -936,7 +936,7 @@ if ($lWant.Count -and -not $KeepFixture) { Remove-Item -LiteralPath $lRoot -Recu
 } catch { Write-W7TopThrew 'region 1 of 4, the V and L members' $_ }
 
 $pFree = @('U-19', 'U-20', 'U-22', 'U-23', 'U-24', 'U-26', 'U-27', 'U-28', 'U-29', 'U-30', 'U-31', 'U-32', 'U-33', 'U-34', 'U-35', 'U-36', 'U-37', 'U-38',
-           'U-39', 'U-40', 'U-41', 'U-42', 'U-43', 'U-44', 'U-45', 'U-46', 'U-47', 'U-48', 'U-49', 'U-53')
+           'U-39', 'U-40', 'U-41', 'U-42', 'U-43', 'U-44', 'U-45', 'U-46', 'U-47', 'U-48', 'U-49', 'U-53', 'U-54')
 try {   # TOP-LEVEL REGION 2 of 4: the P members (Write-W7TopThrew)
 # =================================================================================================
 # THE 1.1.0 DASHBOARD PATCH (RELEASE-4 S1, group P; s1-falsifiers.md and its amendment 1) -- the members that need no U
@@ -1893,6 +1893,30 @@ $s = Get-MissionSnapshotState -Root $Root
     $d += "    planted (the same steps, the filing left out -- a 1.3.2 placement): A-1 $($p.status), evidence '$($p.evidence)' (expect green, 'record alone') -> $okP`n"
     Check -Id 'U-53' -Title $t53 -Ok ($okG -and $okP) -Detail $d
 } catch { Write-W7Threw 'U-53' $_ } }
+
+# U-54 -- RELEASE-6 R6-1 and R6-2 (1.3.4), register row 651: A DISPATCH GATE THE RUNNER CONSUMES AT SPAWN IS SHOWN CONSUMED.
+# Read through tools\tests\cli\test_dispatch_gate_consumed.py, which drives the real runner (tools\lam\mission-dispatch.ps1)
+# with stub seams in a registered stream of its own: a dispatch gate written from `mission-gate approve -Kind dispatch
+# -ComposeOnly` bytes, then two spawns of its round -- ONE gate_consumed line (gate_id dispatch-<id>, kind dispatch,
+# consumed_at the stamp) at the first, none at the second; an unregistered checkout gets none and its spawn is unchanged; a
+# line that cannot be written is said in one runner line and the spawn stands. R6-2: per gate kind, whether its consume path
+# writes gate_consumed (push, amendment-material, reclose, dispatch do; halt-ruling, witness-attested, supersession and
+# completion-acceptance have no consume path). Fixture-free: the U fixture is not needed. Skipped by name where the file or
+# the service's interpreter is not in this checkout (an installed framework ships no tools\tests).
+if (Want 'U-54') { try {
+    $t54 = 'R6-1, R6-2 (row 651): a dispatch gate the runner consumes at spawn writes ONE gate_consumed line to a registered feed (none at a later spawn, none unregistered, a failed write said and the spawn standing); per gate kind, its consume path and the line'
+    $f54 = Join-Path $repoRoot 'tools\tests\cli\test_dispatch_gate_consumed.py'
+    $why54 = ''
+    if (-not (Test-Path -LiteralPath $f54 -PathType Leaf)) { $why54 = "tools\tests\cli\test_dispatch_gate_consumed.py is not in this checkout (an installed framework ships no tools\tests)" }
+    elseif (-not (Test-Path -LiteralPath $pPy -PathType Leaf)) { $why54 = "no interpreter at tools\ui\.venv\Scripts\python.exe" }
+    if ($why54) { Check -Id 'U-54' -Title $t54 -Ok $false -Skipped -Detail "    SKIPPED BY NAME: $why54" }
+    else {
+        $r54 = Invoke-W7Native -Exe $pPy -Argv @('-m', 'pytest', $f54, '-q', '-rfE', '-p', 'no:cacheprovider') -Cwd (Join-Path $repoRoot 'tools') `
+               -Env @{ PYTHONDONTWRITEBYTECODE = '1'; PSModulePath = $null; VANGUARD_HOME = $null; CLAUDE_PROJECT_DIR = $null; MISSION_DISPATCH_ID = $null }
+        $tail54 = @($r54.out | Where-Object { $_ -match '(passed|failed|error|^FAILED|^ERROR)' })
+        Check -Id 'U-54' -Title $t54 -Ok ($r54.code -eq 0) -Detail ("    pytest exit $($r54.code)`n" + (($tail54 | ForEach-Object { "      $_" }) -join "`n") + "`n")
+    }
+} catch { Write-W7Threw 'U-54' $_ } }
 
 } catch { Write-W7TopThrew 'region 2 of 4, the P members' $_ }
 finally { if ($pAny -and -not $KeepFixture) { $script:pRootToRemove = $pRoot } }
@@ -3222,14 +3246,16 @@ Invoke-MissionTelemetry -Root $Root -Snapshot -Verb 'w7-u17-concurrent'
     # register row 500 -- the kind subagent_stop, schema 1.2; the pin moves with each amendment, 5df0c32e... at 1.1; 9c58a976...
     # at 1.3.2, the S0 file as RELEASE-4 S1 F-P1b and UI-2 S1 A-2 amended it, its LM2-ADR-045 citation qualified at UI-2 S1c
     # row 523; and UI-3 amendment 3, UC-37 (1.3.3): the kind goal_verdict and its payload, additive since framework 1.3.3, the
-    # feed's schema_version unchanged (ruling (ab)) -- ed6a5f36..., the file as commit d6141a2 left it)
+    # feed's schema_version unchanged (ruling (ab)) -- ed6a5f36..., the file as commit d6141a2 left it; and RELEASE-6 R6-6
+    # (1.3.4, ruling (t)): the kind verify_admitted and its payload, additive since framework 1.3.4, no version step --
+    # dc6ab6e5..., the file as RELEASE-6 R-6 framework 1's R6-6 commit leaves it)
     $row14 = @([System.IO.File]::ReadAllLines((Join-Path $repoRoot 'docs\framework\expanded-schemas.md')) | Where-Object { $_.StartsWith('| `mission_snapshot` |') })
     $docOk = ($row14.Count -eq 1) -and ($row14[0].Contains('`milestones`')) -and (@($msKeys | Where-Object { -not $row14[0].Contains('`' + $_ + '`') }).Count -eq 0)
     # read on the lock's fold-crlf-text basis (RELEASE-4 S1 F-P3, standing 147): an LF and a CRLF checkout of the same tree
     # read alike, a changed byte does not
     $schemaSha = Get-W7FoldSha $schemaPath
-    $schemaOk = ($schemaSha -ceq 'ed6a5f364ab64afc6bc3a296bcb9d555568ec6cb3cd724c75ffac3821998acf4')
-    $d += "    expanded-schemas.md SS14 mission_snapshot row names milestones and its six fields: $docOk; mission-event.schema.json sha256 on the fold-crlf-text basis $schemaSha (expect ed6a5f36..., the 1.3.2 file (9c58a976...) with UI-3 amendment 3's UC-37 kind goal_verdict, additive since 1.3.3) -> $schemaOk`n"
+    $schemaOk = ($schemaSha -ceq 'dc6ab6e5c0ac321bb97fee2164669fdf27818eddf4ed361d9607cebbd40f7378')
+    $d += "    expanded-schemas.md SS14 mission_snapshot row names milestones and its six fields: $docOk; mission-event.schema.json sha256 on the fold-crlf-text basis $schemaSha (expect dc6ab6e5..., the 1.3.3 file (ed6a5f36...: the 1.3.2 file with UI-3 amendment 3's UC-37 kind goal_verdict) with RELEASE-6 R6-6's kind verify_admitted, additive since 1.3.4) -> $schemaOk`n"
     Check -Id 'U-17' -Title 'every mission_snapshot carries milestones (title, status, assertion totals, observed times) from the one writer; a milestone change moves snapshot_sha256, an unchanged state emits none; SS14 names it, the schema file unchanged' `
           -Ok ($chgOk -and ($nSame -eq 0) -and $concOk -and $derOk -and $xOk -and $shapeOk -and $docOk -and $schemaOk) -Detail $d
 } catch { Write-W7Threw 'U-17' $_ } }

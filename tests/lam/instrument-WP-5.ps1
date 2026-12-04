@@ -385,6 +385,36 @@ Check -Id 'K-3c' -Title "worker.json's face states that mission-plane protection
       -Ok $k3cOk -Detail $detail
 
 # =============================================================================================
+# K-3f -- RELEASE-6 R6-5 (register row 641, prevent): worker.json turns commit attribution OFF
+# =============================================================================================
+# Row 641: nothing in the installed machinery prevents an attribution trailer on a dispatched worker's
+# commit, and worker.json -- the settings the runner hands every worker by --settings -- carried no attribution key. The
+# key is `attribution`, in its OBJECT form with both texts empty: the installed CLI's settings schema reads `attribution`
+# as false, true or an object { commit, pr } ("Empty string hides attribution"), and the older CLIs refuse the boolean
+# form and then ignore the whole settings file, while the object form is read by both. So: exactly one top-level
+# `attribution`, an object, `commit` and `pr` each present and the empty string; no other spelling of the setting (the
+# deprecated `includeCoAuthoredBy` is not carried). This member reads the template only; that a real worker honours it is
+# the operator's witness W-11, not this file's.
+$attrProp = @($wj.PSObject.Properties | Where-Object { $_.Name -ceq 'attribution' })
+$attrObj  = if ($attrProp.Count -eq 1) { $attrProp[0].Value } else { $null }
+$attrIsObj = ($null -ne $attrObj) -and ($attrObj -is [System.Management.Automation.PSCustomObject])
+$attrCommit = $attrIsObj -and (@($attrObj.PSObject.Properties.Name) -contains 'commit') -and ($attrObj.commit -is [string]) -and ($attrObj.commit -ceq '')
+$attrPr     = $attrIsObj -and (@($attrObj.PSObject.Properties.Name) -contains 'pr') -and ($attrObj.pr -is [string]) -and ($attrObj.pr -ceq '')
+$attrOther  = @($wj.PSObject.Properties.Name | Where-Object { $_ -notlike '_*' -and ($_ -match 'attribution|coauthored') -and ($_ -cne 'attribution') })
+$k3fOk = ($attrProp.Count -eq 1) -and $attrIsObj -and $attrCommit -and $attrPr -and ($attrOther.Count -eq 0)
+$detail = @"
+  worker.json is handed to every worker by --settings; it turns the CLI's commit attribution off, in the form both the
+  installed CLI and an older one read (the object, not the boolean the older ones refuse).
+    [$(if ($attrProp.Count -eq 1) { 'ok  ' } else { 'MISS' })] exactly one top-level key attribution ($($attrProp.Count) found)
+    [$(if ($attrIsObj)  { 'ok  ' } else { 'MISS' })] it is an object, not a boolean
+    [$(if ($attrCommit) { 'ok  ' } else { 'MISS' })] its commit text is the empty string (no trailer on a worker's commit)
+    [$(if ($attrPr)     { 'ok  ' } else { 'MISS' })] its pr text is the empty string
+    [$(if ($attrOther.Count -eq 0) { 'ok  ' } else { 'MISS' })] no other spelling of the setting$(if ($attrOther.Count) { ': ' + ($attrOther -join ', ') })
+"@
+Check -Id 'K-3f' -Title 'worker.json turns commit attribution off: attribution { commit: "", pr: "" } (R6-5, row 641)' `
+      -Ok $k3fOk -Detail $detail
+
+# =============================================================================================
 # K-3d -- SUBJECT INTEGRITY, the validator role's enforcing control
 # =============================================================================================
 # K-3 no longer claims the validator is read-only at the shell layer, because it is not: bare

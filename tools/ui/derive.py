@@ -562,11 +562,65 @@ def _reading(goal, g, p, code, word, admitted, boundary, ok, decl):
             "against": decl, "against_checked": decl is not None}
 
 
+# RELEASE-6 R6-17 (register row 649, ruling (n)): THE RUNNER GATE'S ADMISSION OF A VERIFY RUN. Since framework 1.3.4 the LAM
+# runner writes a verify_admitted line when its ADR-022 gate admits a verify (PASS-DIB): tools/lam/mission-dispatch.ps1
+# Send-LamVerifyAdmittedLine, its payload in docs/framework/mission-event.schema.json (report_path, report_sha256, against,
+# word, exit_code, admits, admitted, by, dispatch_id). It names the run by the identity a goal_verdict reading names one by.
+RUNNER_ADMISSION_RULE = (
+    "a verify_admitted line (the LAM runner's ADR-022 gate admitting a verify, framework 1.3.4) admits the verify_result V it "
+    "names: a line of V's own stream whose report_path is V's source_path (as both writers spell a relative path) and whose "
+    "report_sha256 is V's sha256, whose against, where it carries one, is V's against, and which reads word PASS-DIB and admits "
+    "true. A line naming no report, or another run's, admits nothing. The join is by that identity, never by place on the feed. "
+    "Of several such lines the newest in feed order is shown. Where the stop evaluator's reading of V exists "
+    "(VERIFY_READING_RULE), it leads; the runner's admission decides only where no such reading exists. A feed with no such "
+    "line reads as 1.3.3 read it.")
+
+
+def runner_admission(events, v=None):
+    """R6-17: the runner gate's admission of the verify run v (else the newest mission verify) -- {word, admits, admitted,
+    exit_code, by, dispatch_id, against, source ("verify_admitted"), source_seq, source_path, ts} -- or None where no
+    verify_admitted line names it (RUNNER_ADMISSION_RULE)."""
+    v = latest_mission_verify(events) if v is None else v
+    if v is None or is_installer_check(v):
+        return None
+    vp = v["line"].get("payload") or {}
+    found = None
+    for e in events:
+        if e["kind"] != "verify_admitted" or e["key"] != v["key"]:
+            continue
+        p = e["line"].get("payload") or {}
+        if not (isinstance(p.get("report_path"), str) and isinstance(p.get("report_sha256"), str)):
+            continue
+        if _norm_rel(p["report_path"]) != _norm_rel(v["line"].get("source_path")) or p["report_sha256"] != v["line"].get("sha256"):
+            continue
+        if isinstance(p.get("against"), str) and p["against"].strip() and _norm_rel(p["against"]) != _norm_rel(vp.get("against")):
+            continue
+        if p.get("word") != "PASS-DIB" or p.get("admits") is not True:
+            continue
+        found = {"word": p["word"], "admits": True, "admitted": [str(x) for x in p.get("admitted")] if isinstance(p.get("admitted"), list) else [],
+                 "exit_code": as_int(p.get("exit_code")), "by": p.get("by"), "dispatch_id": p.get("dispatch_id"), "against": p.get("against"),
+                 "source": "verify_admitted", "source_seq": e["seq"], "source_path": e["line"].get("source_path"), "ts": e["ts"]}
+    return found
+
+
+def verify_admission(events, v=None):
+    """R6-17: (the reading that leads, its source) for the verify run v -- the stop evaluator's (VERIFY_READING_RULE) where one
+    exists, as on 1.3.3; else the runner gate's (RUNNER_ADMISSION_RULE); else (None, None)."""
+    ev = verify_reading(events, v)
+    if ev is not None:
+        return ev, "evaluator"
+    ra = runner_admission(events, v)
+    return (ra, "runner_gate") if ra is not None else (None, None)
+
+
 def main_tip_run(stream_events):
     """For one stream: (latest tip_observed of main, first tip_observed of the unbroken run of ahead > 0 that
     ends there) or (latest, None) when main is not ahead. The branch is the line's ref (the push hook's) or
     its upstream (mission verify's, e.g. origin/main); a line naming another branch is not about main, and a
-    line naming neither is taken as main. A line with ahead unknown (null) neither starts nor breaks a run."""
+    line naming neither is taken as main. A line with ahead unknown (null) neither starts nor breaks a run. RELEASE-6 R6-16
+    (register row 624, ruling (o)): "since" is since origin's tip last moved -- the run is of lines in which main is ahead AND
+    origin_tip equals the newest line's; a line with another origin_tip ends it, as a line with ahead <= 0 does (a push settled
+    by another verb writes no tip_observed line with ahead 0, but the next line names origin's new tip)."""
     def branch(p):
         b = p.get("ref") or p.get("upstream") or "main"
         return str(b).rsplit("/", 1)[-1]
@@ -578,8 +632,9 @@ def main_tip_run(stream_events):
     if as_int(latest["line"]["payload"]["ahead"]) <= 0:
         return latest, None
     start = latest
+    tip = latest["line"]["payload"].get("origin_tip")
     for e in reversed(known[:-1]):
-        if as_int(e["line"]["payload"]["ahead"]) <= 0:
+        if as_int(e["line"]["payload"]["ahead"]) <= 0 or e["line"]["payload"].get("origin_tip") != tip:
             break
         start = e
     return latest, start

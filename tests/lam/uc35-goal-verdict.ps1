@@ -14,7 +14,17 @@
   Stop hook runs it. "Without the append" is v1.3.2's evaluator, a clean extract of the tag (git archive), over the same sandbox.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File tests\lam\uc35-goal-verdict.ps1 [-Runs 5] [-KeepSandbox]
-  Prints one [PASS]/[FAIL] line per check (UC-34, UC-35) and EXIT: <failures>; exits with the failure count.
+  RELEASE-6 (1.3.4), row 620 -- UC-34a: the goal_verdict boundary keeps a web address whole, both scrub sites run in-process
+  with the account name and the home folder pinned inside the unit.
+
+  UC-34b (R6-8b): a user name, password or token before the host of an address is written <credential>, in the boundary
+  and in the two forms a snapshot reason takes.
+
+  UC-34c (R6-8c): that part runs to the LAST @ before the host; each case compared whole in all three forms.
+
+  UC-34d (R6-8c, validator round 1): a part holding a drive or UNC start is cut by the path scrubber as on v1.3.3.
+
+  Prints one [PASS]/[FAIL] line per check (UC-34, UC-34a, UC-34b, UC-34c, UC-34d, UC-35) and EXIT: <failures>; exits with the failure count.
 #>
 param([int]$Runs = 5, [switch]$KeepSandbox)
 $ErrorActionPreference = 'Stop'
@@ -197,6 +207,56 @@ exit 1
     $no = @(Get-FeedLines | Select-Object -Skip $before.Count | Where-Object { $_.obj.kind -eq 'goal_verdict' })
     $outOk = ($no.Count -eq 0) -and ((& $errCount) -eq $e0) -and (Test-Path -LiteralPath (Join-Path $T 'outside\G-OUT.verdict.yaml'))
     $d34 += "a goal file outside the checkout (-GoalFile): verdict beside it, $($no.Count) goal_verdict line(s), $((& $errCount) - $e0) new hook-errors.log line(s) naming goal_verdict (expect 0, 0) -> $outOk"
+    # UC-34a's cases (RELEASE-6, row 620), read by the unit below under USERNAME jdoe, USERPROFILE C:\Users\jdoe and no HOME:
+    # the text, the boundary wanted, and what the case shows. An invented address; no host word.
+    $WebCases = New-Object System.Collections.ArrayList
+    [void]$WebCases.Add(@('origin https://github.com/acme/repo.git is ahead', 'origin https://github.com/acme/repo.git is ahead', 'an https address survives whole: scheme, host and path'))
+    [void]$WebCases.Add(@('see http://example.org/a/b.html, then', 'see http://example.org/a/b.html, then', 'an http address survives whole'))
+    [void]$WebCases.Add(@('pushed to https://github.com/jdoesmith/repo.git by jdoesmith', 'pushed to https://github.com/jdoesmith/repo.git by jdoesmith', 'the account name inside a longer word is no longer replaced'))
+    [void]$WebCases.Add(@('pushed to https://github.com/jdoe/repo.git', 'pushed to https://github.com/<user>/repo.git', 'the account name as a whole segment of an address is still replaced: the owner''s name wins'))
+    [void]$WebCases.Add(@('run by jdoe and by JDOE', 'run by <user> and by <user>', 'the account name as a whole word is still replaced, in any letter case'))
+    [void]$WebCases.Add(@('refused: C:\x\y.yaml is stale', 'refused: <outside the mission root>/y.yaml is stale', 'a drive-rooted path is still scrubbed to its leaf'))
+    [void]$WebCases.Add(@('read D:/a/b.txt.', 'read <outside the mission root>/b.txt', 'a drive-rooted path with forward slashes is still scrubbed to its leaf'))
+    [void]$WebCases.Add(@('refused: \\server\share\z.yaml is stale', 'refused: <outside the mission root>/z.yaml is stale', 'a UNC path is still scrubbed to its leaf'))
+    [void]$WebCases.Add(@('under C:\Users\jdoe\docs\a.yaml', 'under ~\docs\a.yaml', 'the home folder is still written ~'))
+    [void]$WebCases.Add(@('at file:///C:/x/y.yaml', 'at fil<outside the mission root>/y.yaml', 'a file address is still scrubbed to its leaf exactly as on v1.3.3'))
+    # validator round 1: only the scheme of an http or https address is passed over -- a drive with two slashes after a
+    # letter or a digit, and every other scheme, are scrubbed exactly as on v1.3.3
+    [void]$WebCases.Add(@('see HTTPS://Example.org/a/b', 'see HTTPS://Example.org/a/b', 'an https address in capitals survives whole'))
+    [void]$WebCases.Add(@('at aC://x/y', 'at a<outside the mission root>/y', 'a drive with two slashes after a letter is still scrubbed, as on v1.3.3'))
+    [void]$WebCases.Add(@('at 1C://x/y', 'at 1<outside the mission root>/y', 'a drive with two slashes after a digit is still scrubbed, as on v1.3.3'))
+    [void]$WebCases.Add(@('at file://server/share/z.yaml', 'at fil<outside the mission root>/z.yaml', 'an address of another scheme is still scrubbed, as on v1.3.3'))
+    # UC-34b's cases (RELEASE-6, row 620, R6-8b; ruling (z)), read by the same unit under the same pins: the text, the
+    # boundary wanted (both sites, the payload's order), the part that must reach no output ('' for a control), and what the
+    # case shows. Invented user names, passwords and tokens; an invented address; no host word.
+    $CredCases = New-Object System.Collections.ArrayList
+    [void]$CredCases.Add(@('origin https://user:pw@github.com/acme/repo.git is ahead', 'origin https://<credential>@github.com/acme/repo.git is ahead', 'user:pw', 'a user name and password before the host of an https address'))
+    [void]$CredCases.Add(@('fetch https://tok123@github.com/acme/repo.git', 'fetch https://<credential>@github.com/acme/repo.git', 'tok123', 'a token standing alone before the host'))
+    [void]$CredCases.Add(@('see HTTP://U:P@Example.org/a', 'see HTTP://<credential>@Example.org/a', 'U:P', 'an http address in capitals'))
+    [void]$CredCases.Add(@('origin https://user:pw@example.org is ahead', 'origin https://<credential>@example.org is ahead', 'user:pw', 'nothing after the host'))
+    [void]$CredCases.Add(@('pushed to https://jdoe@example.org/x', 'pushed to https://<credential>@example.org/x', 'jdoe', 'the pinned account name as the part'))
+    [void]$CredCases.Add(@('origin ftp://user:pw@example.org is ahead', 'origin ft<outside the mission root>/<credential>@example.org is ahead', 'user:pw', 'another scheme with nothing after the host: the path scrubber as on v1.3.3, the part replaced'))
+    [void]$CredCases.Add(@('origin ftp://user:pw@example.org/a/b.txt is ahead', 'origin ft<outside the mission root>/b.txt is ahead', 'user:pw', 'CONTROL another scheme with a path: cut to its leaf as on v1.3.3'))
+    [void]$CredCases.Add(@('see https://example.org/a/b@c.html', 'see https://example.org/a/b@c.html', '', 'CONTROL an @ after the first /'))
+    [void]$CredCases.Add(@('origin https://github.com/acme/repo.git is ahead', 'origin https://github.com/acme/repo.git is ahead', '', 'CONTROL no part'))
+    [void]$CredCases.Add(@('mail someone@example.org now', 'mail someone@example.org now', '', 'CONTROL no scheme'))
+    # UC-34c's cases (RELEASE-6, row 620, R6-8c; amendment 4, D1): the part runs to the LAST @ before the first /, ?, #,
+    # white space or quote after ://. The text, and the output wanted in each of the three forms (the goal_verdict boundary;
+    # no-host-path alone; plain alone), compared whole. Invented names, passwords and hosts.
+    $LastAtCases = New-Object System.Collections.ArrayList
+    [void]$LastAtCases.Add(@('fetch https://user@corp.example:pw@example.org/x', 'fetch https://<credential>@example.org/x', 'fetch https://<credential>@example.org/x', 'fetch https://<credential>@example.org/x', 'an @ inside the user name, a path after the host'))
+    [void]$LastAtCases.Add(@('origin https://user@corp.example:pw@example.org is ahead', 'origin https://<credential>@example.org is ahead', 'origin https://<credential>@example.org is ahead', 'origin https://<credential>@example.org is ahead', 'an @ inside the user name, nothing after the host'))
+    [void]$LastAtCases.Add(@('see https://user:pw@example.org/a/b@c.html', 'see https://<credential>@example.org/a/b@c.html', 'see https://<credential>@example.org/a/b@c.html', 'see https://<credential>@example.org/a/b@c.html', 'CONTROL an @ after the first / is no part of it'))
+    [void]$LastAtCases.Add(@('from https://a:b@one.example/x to https://c:d@two.example/y', 'from https://<credential>@one.example/x to https://<credential>@two.example/y', 'from https://<credential>@one.example/x to https://<credential>@two.example/y', 'from https://<credential>@one.example/x to https://<credential>@two.example/y', 'CONTROL two addresses on one line'))
+    # UC-34d's cases (R6-8c, validator round 1): a part that itself holds a drive or UNC start. The path scrubber cuts there
+    # as it did on v1.3.3 (scheme kept, as R6-8 keeps it for http and https), and the part reaches none of the three forms.
+    # The text, and the output wanted in the boundary, no-host-path alone and plain alone. Invented names and hosts.
+    $PathPartCases = New-Object System.Collections.ArrayList
+    [void]$PathPartCases.Add(@('origin s3://C:\zzus\zzpw@bucket/a/b', 'origin s3://<outside the mission root>/b', 'origin s3://<outside the mission root>/b', 'origin s3://<credential>@bucket/a/b', 'a drive start in the part, another scheme, a path: cut as on v1.3.3'))
+    [void]$PathPartCases.Add(@('origin s3://\\zzus\zzpw@bucket/a/b', 'origin s3://<outside the mission root>/b', 'origin s3://<outside the mission root>/b', 'origin s3://<credential>@bucket/a/b', 'a UNC start in the part: cut as on v1.3.3'))
+    [void]$PathPartCases.Add(@('origin s3://zzus:D:\zzpw@bucket/a/b', 'origin s3://<outside the mission root>/b', 'origin s3://<outside the mission root>/b', 'origin s3://<credential>@bucket/a/b', 'a drive start inside the part: cut, the user name before it removed too (more than v1.3.3, never less)'))
+    [void]$PathPartCases.Add(@('origin s3://C:\zzus\zzpw@bucket is ahead', 'origin s3://<outside the mission root>/<credential>@bucket is ahead', 'origin s3://<outside the mission root>/<credential>@bucket is ahead', 'origin s3://<credential>@bucket is ahead', 'a drive start in the part, nothing after the host: the leaf carries <credential>, not the password'))
+    [void]$PathPartCases.Add(@('fetch https://C:\zzus\zzpw@example.org/x', 'fetch https://<outside the mission root>/x', 'fetch https://<outside the mission root>/x', 'fetch https://<credential>@example.org/x', 'https: the address kept up to the drive path, which is cut to its leaf (as 3a89e46)'))
     # builder review: the boundary never carries the home folder or the user's name (a home folder holding a space included);
     # a goal id the scalar reader reads as null falls back to the file's name
     $unit = & {
@@ -211,12 +271,97 @@ exit 1
         [System.IO.File]::WriteAllText($vp, "goal: null`nevaluated_at: 2026-11-19T00:00:00.000Z`nverdict: NOT_MET`nhook_or_hand: hand`ndetectors: []`n")
         $pl = New-GoalVerdictPayload -Root $Root -VerdictPath $vp
         Remove-Item -LiteralPath $vp -Force
-        [pscustomobject]@{ boundary = $b; goal = $pl.goal }
+        # RELEASE-6, row 620 (UC-34a): the boundary keeps a web address whole. The account name and the home folder are
+        # PINNED HERE, inside the unit, and put back after: the two scrub sites read them, so a member that took them
+        # from the host would read differently on every host.
+        $web = @()
+        $savedWeb = @{ USERNAME = $env:USERNAME; USERPROFILE = $env:USERPROFILE; HOME = $env:HOME }
+        try {
+            $env:USERNAME = 'jdoe'; $env:USERPROFILE = 'C:\Users\jdoe'; $env:HOME = $null
+            foreach ($c in $WebCases) {
+                $web += ,[pscustomobject]@{ text = $c[0]; want = $c[1]; why = $c[2]
+                                            got = (Get-MissionTelemetryNoHostPath -Text (Remove-GoalVerdictUserWords -Text $c[0] -Root $Root) -Root $Root) }
+            }
+            # UC-34b (R6-8b): the same pins; the goal_verdict boundary (both sites, the payload's order) and the two forms a
+            # snapshot reason takes (Get-MissionTelemetryNoHostPath alone; Get-MissionTelemetryPlainWhy alone)
+            $cred = @()
+            foreach ($c in $CredCases) {
+                $cred += ,[pscustomobject]@{ text = $c[0]; want = $c[1]; part = $c[2]; why = $c[3]
+                                             got = (Get-MissionTelemetryNoHostPath -Text (Remove-GoalVerdictUserWords -Text $c[0] -Root $Root) -Root $Root)
+                                             hostPath = (Get-MissionTelemetryNoHostPath -Text $c[0] -Root $Root)
+                                             plainWhy = (Get-MissionTelemetryPlainWhy -Text $c[0] -Root $Root) }
+            }
+            # UC-34c (R6-8c): the same pins; the same three forms, each compared whole below
+            $lastAt = @()
+            foreach ($c in $LastAtCases) {
+                $lastAt += ,[pscustomobject]@{ text = $c[0]; wantBoundary = $c[1]; wantHostPath = $c[2]; wantPlain = $c[3]; why = $c[4]
+                                               boundary = (Get-MissionTelemetryNoHostPath -Text (Remove-GoalVerdictUserWords -Text $c[0] -Root $Root) -Root $Root)
+                                               hostPath = (Get-MissionTelemetryNoHostPath -Text $c[0] -Root $Root)
+                                               plain = (Get-MissionTelemetryPlainWhy -Text $c[0] -Root $Root) }
+            }
+            # UC-34d (R6-8c, validator round 1): the same pins; the same three forms, each compared whole below
+            $pathPart = @()
+            foreach ($c in $PathPartCases) {
+                $pathPart += ,[pscustomobject]@{ text = $c[0]; wantBoundary = $c[1]; wantHostPath = $c[2]; wantPlain = $c[3]; why = $c[4]
+                                                 boundary = (Get-MissionTelemetryNoHostPath -Text (Remove-GoalVerdictUserWords -Text $c[0] -Root $Root) -Root $Root)
+                                                 hostPath = (Get-MissionTelemetryNoHostPath -Text $c[0] -Root $Root)
+                                                 plain = (Get-MissionTelemetryPlainWhy -Text $c[0] -Root $Root) }
+            }
+        } finally { $env:USERNAME = $savedWeb.USERNAME; $env:USERPROFILE = $savedWeb.USERPROFILE; $env:HOME = $savedWeb.HOME }
+        [pscustomobject]@{ boundary = $b; goal = $pl.goal; web = $web; cred = $cred; lastAt = $lastAt; pathPart = $pathPart }
     } (Join-Path $repo 'tools\lam\goal-verdict-event.ps1') (Join-Path $repo 'tools\lam\mission-telemetry.ps1') $M
     $unitOk = ($unit.boundary -notmatch 'Jane|Doe') -and ($unit.goal -ceq 'null')
     $d34 += "boundary over a home folder holding a space: '$($unit.boundary)' (no 'Jane', no 'Doe'); a goal named null reads goal '$($unit.goal)' -> $unitOk"
     $ok34 = $ok34 -and $outOk -and $unitOk
     Check -Id 'UC-34' -Title 'after each evaluation, hook or hand, exactly one goal_verdict line follows the verify_result it read, its source the verdict file' -Ok $ok34 -Detail $d34
+
+    # ---- UC-34a (RELEASE-6, row 620): the boundary keeps a web address whole -------------------------------------------
+    # Both scrub sites, in the order the payload runs them (Remove-GoalVerdictUserWords, then Get-MissionTelemetryNoHostPath),
+    # with USERNAME jdoe and USERPROFILE C:\Users\jdoe pinned inside the unit above. Each case is compared whole.
+    $d34a = @(); $ok34a = (@($unit.web).Count -eq $WebCases.Count)
+    foreach ($w in @($unit.web)) {
+        $same = ($w.got -ceq $w.want)
+        $d34a += "$($w.why): '$($w.text)' -> '$($w.got)' (want '$($w.want)') -> $same"
+        $ok34a = $ok34a -and $same
+    }
+    Check -Id 'UC-34a' -Title 'the goal_verdict boundary keeps a web address whole; a drive-rooted or UNC path and the account name as a whole word or path segment are still scrubbed' -Ok $ok34a -Detail $d34a
+
+    # ---- UC-34b (RELEASE-6, row 620, R6-8b): a user name, password or token before the host is written <credential> ------
+    # The goal_verdict boundary is compared whole; in the two forms a snapshot reason takes, the part must stand nowhere.
+    $d34b = @(); $ok34b = (@($unit.cred).Count -eq $CredCases.Count)
+    foreach ($w in @($unit.cred)) {
+        $same = ($w.got -ceq $w.want)
+        $noPart = (-not $w.part) -or (($w.hostPath.IndexOf($w.part, [System.StringComparison]::Ordinal) -lt 0) -and ($w.plainWhy.IndexOf($w.part, [System.StringComparison]::Ordinal) -lt 0))
+        $d34b += "$($w.why): '$($w.text)' -> '$($w.got)' (want '$($w.want)') -> $same"
+        $d34b += "    snapshot reason forms: no-host-path '$($w.hostPath)'; plain '$($w.plainWhy)'; the part in neither -> $noPart"
+        $ok34b = $ok34b -and $same -and $noPart
+    }
+    Check -Id 'UC-34b' -Title 'a user name, password or token before the host of an address is written <credential>, in the goal_verdict boundary and in the snapshot reasons; the rest of the address as R6-8 leaves it' -Ok $ok34b -Detail $d34b
+
+    # ---- UC-34c (RELEASE-6, row 620, R6-8c; amendment 4, D1): the part runs to the LAST @ before the host -----------------
+    # Each case compared WHOLE in all three forms: the goal_verdict boundary, no-host-path alone, plain alone.
+    $d34c = @(); $ok34c = (@($unit.lastAt).Count -eq $LastAtCases.Count)
+    foreach ($w in @($unit.lastAt)) {
+        $okB = ($w.boundary -ceq $w.wantBoundary); $okH = ($w.hostPath -ceq $w.wantHostPath); $okP = ($w.plain -ceq $w.wantPlain)
+        $d34c += "$($w.why): '$($w.text)'"
+        $d34c += "    boundary '$($w.boundary)' (want '$($w.wantBoundary)') -> $okB"
+        $d34c += "    no-host-path '$($w.hostPath)' (want '$($w.wantHostPath)') -> $okH"
+        $d34c += "    plain '$($w.plain)' (want '$($w.wantPlain)') -> $okP"
+        $ok34c = $ok34c -and $okB -and $okH -and $okP
+    }
+    Check -Id 'UC-34c' -Title 'the part before the host runs to the LAST @ before the first /, ?, #, white space or quote after :// -- in the goal_verdict boundary and in both snapshot reason forms, each compared whole' -Ok $ok34c -Detail $d34c
+
+    # ---- UC-34d (RELEASE-6, row 620, R6-8c, validator round 1): a part that holds a drive or UNC start -------------------
+    $d34d = @(); $ok34d = (@($unit.pathPart).Count -eq $PathPartCases.Count)
+    foreach ($w in @($unit.pathPart)) {
+        $okB = ($w.boundary -ceq $w.wantBoundary); $okH = ($w.hostPath -ceq $w.wantHostPath); $okP = ($w.plain -ceq $w.wantPlain)
+        $d34d += "$($w.why): '$($w.text)'"
+        $d34d += "    boundary '$($w.boundary)' (want '$($w.wantBoundary)') -> $okB"
+        $d34d += "    no-host-path '$($w.hostPath)' (want '$($w.wantHostPath)') -> $okH"
+        $d34d += "    plain '$($w.plain)' (want '$($w.wantPlain)') -> $okP"
+        $ok34d = $ok34d -and $okB -and $okH -and $okP
+    }
+    Check -Id 'UC-34d' -Title 'a part that holds a drive or UNC start: the path scrubber cuts there as on v1.3.3, and the part reaches none of the three forms, each compared whole' -Ok $ok34d -Detail $d34d
 
     # ---- UC-35: the three cases, against v1.3.2's evaluator ---------------------------------------------------------------
     $d35 = @(); $ok35 = $true

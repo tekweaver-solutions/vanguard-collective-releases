@@ -56,8 +56,11 @@ function Remove-GoalVerdictUserWords {
     foreach ($h in @($env:USERPROFILE, $env:HOME) | Where-Object { $_ -and $_.Length -gt 3 } | Sort-Object Length -Descending) {
         $t = [regex]::Replace($t, [regex]::Escape($h.TrimEnd('\', '/')), '~', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     }
+    # RELEASE-6, row 620: the account name as a WHOLE WORD or a WHOLE PATH SEGMENT only -- no word character on either side --
+    # so a longer word that holds it (an account whose name begins with it) is left whole; where an address holds the name
+    # as a whole segment, that segment is still replaced: the owner's name wins over the address.
     if ($env:USERNAME -and $env:USERNAME.Length -gt 2) {
-        $t = [regex]::Replace($t, [regex]::Escape($env:USERNAME), '<user>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        $t = [regex]::Replace($t, '(?<!\w)' + [regex]::Escape($env:USERNAME) + '(?!\w)', '<user>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     }
     return $t
 }

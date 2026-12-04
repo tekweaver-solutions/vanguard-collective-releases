@@ -89,13 +89,26 @@ def mission_stats(events, window):
         [{"round": n, "confirmed": rounds[n]["confirmed"], "refuted": rounds[n]["refuted"]} for n in sorted(rounds)],
         "per round: assertion_result lines with result green (confirmed) and red (refuted)", window)
 
-    hs = derive.halts(events)
-    raised = [h for h in hs.values() if h["raised"] is not None]
-    resolved = [h for h in raised if h["resolved"] is not None]
-    out["halts_raised"] = _stat(len(raised), "count of HALT ids with a halt_raised line", window)
-    out["halts_resolved"] = _stat(len(resolved), "count of raised HALT ids whose latest halt_raised is followed by a halt_resolved", window)
+    times = derive.halt_times(events)
+    if _halts_map_read(events):
+        # RELEASE-6 R6-12 (register row 628, ruling (q)): the tile's raised, resolved and measured are over ONE population --
+        # every HALT the mission has, the newest snapshots' halts maps together with the feed's lines (derive.halt_times, the
+        # HALT card's rows); a resolve with no raise on the feed is one HALT, raised and resolved
+        by_state = {}
+        for v in times.values():
+            by_state[v["state"]] = by_state.get(v["state"], 0) + 1
+        out["halts_raised"] = _stat(len(times), HALTS_RAISED_ALL, window, basis="halt_times", by_state=dict(sorted(by_state.items())))
+        out["halts_resolved"] = _stat(sum(n for s_, n in by_state.items() if s_ in HALT_RESOLVED_STATES), HALTS_RESOLVED_ALL, window,
+                                      basis="halt_times")
+    else:
+        # where no snapshot carries a halts map, the feed's lines as v1.3.3 read them
+        hs = derive.halts(events)
+        raised = [h for h in hs.values() if h["raised"] is not None]
+        resolved = [h for h in raised if h["resolved"] is not None]
+        out["halts_raised"] = _stat(len(raised), "count of HALT ids with a halt_raised line", window)
+        out["halts_resolved"] = _stat(len(resolved), "count of raised HALT ids whose latest halt_raised is followed by a halt_resolved", window)
     # UI-3 (UC-8, register row 595): ONE definition of mean time to resolve -- the HALT card's, over its measured HALTs
-    spans, _ = _halt_spans(derive.halt_times(events))
+    spans, _ = _halt_spans(times)
     out["halt_mean_time_to_resolve_s"] = _stat(_mean(spans), HALT_TTR, window, resolved_measured=len(spans))
 
     calls = derive.of_kind(events, "tool_call")
@@ -110,6 +123,23 @@ def mission_stats(events, window):
     out["elapsed_per_milestone"] = _stat(segs, ELAPSED_RUNS, window, not_recorded=sum(1 for s in segs if s["elapsed_reason"] == derive.NOT_RECORDED),
                                          not_started=sum(1 for s in segs if s["elapsed_reason"] == derive.NOT_STARTED))
     return out
+
+
+# RELEASE-6 R6-12 (register row 628, ruling (q)): the HALTs tile's three figures over one population, where a snapshot carries
+# a halts map. "Resolved" is every HALT of it the stop evaluator's reading no longer holds open and does not set apart: answered
+# (by a gate, a stamp or a resolve line), answered by the governing goal's legacy allowlist, or withdrawn.
+HALT_RESOLVED_STATES = ("answered", "answered_allowlist", "withdrawn")
+HALTS_RAISED_ALL = ("every HALT the mission has: the HALT ids of the newest snapshot's halts map of each checkout together with the "
+                    "feed's halt_raised and halt_resolved lines (the HALT card's rows, derive.halt_times; a halt_resolved with no "
+                    "halt_raised is one HALT, raised and resolved); by_state = how many of them read each state. Where no snapshot "
+                    "carries a halts map: the HALT ids with a halt_raised line")
+HALTS_RESOLVED_ALL = ("of the HALTs counted raised, those whose state is answered, answered_allowlist or withdrawn (neither open nor set "
+                      "apart); the mean time to resolve is over the answered ones whose two times are known")
+
+
+def _halts_map_read(events):
+    """R6-12: True where the newest snapshot of some checkout of the mission carries a halts map (the artifacts' HALTs)."""
+    return any(isinstance((s["line"].get("payload") or {}).get("halts"), dict) for s in derive.checkout_snapshots(events).values())
 
 
 # UI-3 (UC-13..UC-17, register row 588): ONE DERIVATION of a milestone's window serves the Milestones table (milestones[]
@@ -294,16 +324,22 @@ def last_verify(events, clock, window, against=MISSION_CLOCK):
     p = v["line"]["payload"]
     arms = p.get("arms_run") if isinstance(p.get("arms_run"), list) else []
     ev = derive.verify_reading(events, v)
+    # RELEASE-6 R6-17 (row 649, ruling (n)): the runner gate's admission of this run, and the reading that leads -- the
+    # evaluator's where it exists (as on 1.3.3), else the runner's
+    ra = derive.runner_admission(events, v)
+    lead, leads = derive.verify_admission(events, v)
     return _stat(p.get("verdict"), f, window, verdict=p.get("verdict"),
                  scope={"milestone": _milestone_at(events, v), "arms_run": p.get("arms_run"), "against": p.get("against")},
                  checks=len(arms), divergences=p.get("divergences"), ts=v["ts"], age_s=_seconds(v["ts"], clock),
                  source=v["line"]["source_path"] + "@" + v["line"]["sha256"],
                  # RELEASE-5 group B (RB-7): the stop evaluator's reading of this run, and whether the card blocks
-                 evaluator=ev, blocking=_verify_blocks(p, ev), evaluator_rule=derive.VERIFY_READING_RULE, evaluator_note=_evaluator_note(events, ev))
+                 evaluator=ev, blocking=_verify_blocks(p, lead), evaluator_rule=derive.VERIFY_READING_RULE, evaluator_note=_evaluator_note(events, ev),
+                 runner_gate=ra, leads=leads, runner_rule=derive.RUNNER_ADMISSION_RULE)
 
 
 def _verify_blocks(payload, reading):
-    """RB-7: a verify that did not PASS blocks unless the stop evaluator's reading of that same run admits it."""
+    """RB-7: a verify that did not PASS blocks unless the stop evaluator's reading of that same run admits it -- RELEASE-6 R6-17:
+    or, where no such reading exists, the runner gate's admission of it (derive.verify_admission)."""
     return payload.get("verdict") != "PASS" and not (reading is not None and reading["admits"])
 
 
@@ -645,7 +681,10 @@ def fleet_stats(missions, fleet_figures, clock, window):
     for m in missions:
         c, cp, nz = _exit_codes(m["events"])
         calls, captured, nonzero = calls + c, captured + cp, nonzero + nz
-    slow = [dict(s, mission_id=m["mission_id"]) for m in missions for s in _segments(m["events"], mission_clock(m["events"]))]
+    # RELEASE-6 R6-13 (register row 630): each run carries the mission's name (derive.mission_name: the latest snapshot's; None
+    # where the mission has none), so the chart's label shows the name and the id only where no name exists
+    slow = [dict(s, mission_id=m["mission_id"], mission_name=derive.mission_name(m["events"])) for m in missions
+            for s in _segments(m["events"], mission_clock(m["events"]))]
     slow.sort(key=lambda s: (s["elapsed_s"] is None, -(s["elapsed_s"] or 0), s["mission_id"], str(s["milestone"])))
     return {
         "kpis": {
@@ -659,7 +698,8 @@ def fleet_stats(missions, fleet_figures, clock, window):
                                             "\"not captured\" when no exit_code is", window, numerator=nonzero, denominator=captured, tool_calls=calls),
         },
         "series": series([m["events"] for m in missions], clock, window),
-        "slowest_milestones": _stat(slow, "every mission's elapsed_per_milestone runs, slowest first (elapsed_s descending, unmeasured last): " + ELAPSED_RUNS, window,
+        "slowest_milestones": _stat(slow, "every mission's elapsed_per_milestone runs, slowest first (elapsed_s descending, unmeasured last), each "
+                                          "with its mission_id and mission_name (the latest snapshot's, null where none): " + ELAPSED_RUNS, window,
                                     not_recorded=sum(1 for s in slow if s["elapsed_reason"] == derive.NOT_RECORDED),
                                     not_started=sum(1 for s in slow if s["elapsed_reason"] == derive.NOT_STARTED)),
     }
@@ -751,7 +791,9 @@ def halt_card(events, clock, window):
 
 MILESTONE_TIMING = ("times observed at snapshots (UI-3, the one derivation of the Milestones table, this strip and the per-milestone runs): " +
                     derive.MILESTONE_TIMES_RULE + ". elapsed = the sum of its windows, the open one to " + MISSION_CLOCK + ", marked "
-                    "running; dispatches = the dispatch_opened lines whose ts lies within one of its windows, null where no window is measured")
+                    "running; dispatches = the dispatch_opened lines whose ts lies within one of its windows, null where no window is measured. "
+                    "not_recorded = how many read " + derive.NOT_RECORDED + ", those the latest map shows withdrawn left out (RELEASE-6 R6-11: "
+                    "the per-milestone runs' figure, one figure); withdrawn = the ids of the milestones it shows withdrawn, stated apart")
 
 
 def milestone_timing(events, clock, window):
@@ -759,9 +801,13 @@ def milestone_timing(events, clock, window):
     its window (milestone_windows): opened_at, closed_at, each with its basis naming the seq, elapsed_s and elapsed_reason,
     running, and the dispatch_opened lines within it."""
     rows = list(milestone_windows(events, clock).values())
+    # RELEASE-6 R6-11 (register row 627, ruling (p)): "not recorded" is one figure -- the per-milestone runs' (_segments, which
+    # leave the withdrawn out); a withdrawn milestone is not counted in it and is named apart. Its row stays, with its reason.
+    kept = [r for r in rows if r["status"] != "withdrawn"]
     return _stat(rows if rows else None, MILESTONE_TIMING, window, clock=clock,
-                 not_recorded=sum(1 for r in rows if r["elapsed_reason"] == derive.NOT_RECORDED),
-                 not_started=sum(1 for r in rows if r["elapsed_reason"] == derive.NOT_STARTED))
+                 not_recorded=sum(1 for r in kept if r["elapsed_reason"] == derive.NOT_RECORDED),
+                 not_started=sum(1 for r in rows if r["elapsed_reason"] == derive.NOT_STARTED),
+                 withdrawn=[r["id"] for r in rows if r["status"] == "withdrawn"])
 
 
 def verify_card(events, window):
@@ -777,8 +823,11 @@ def verify_card(events, window):
     # RELEASE-5 group B (RB-7): the verify tool's own verdict in its own word, the stop evaluator's reading of that same run
     # (derive.VERIFY_READING_RULE) beside it, and whether the card blocks
     ev = derive.verify_reading(events, v)
-    extra = {"verify_verdict": p.get("verdict"), "evaluator": ev, "blocking": _verify_blocks(p, ev), "evaluator_rule": derive.VERIFY_READING_RULE,
-             "evaluator_note": _evaluator_note(events, ev),
+    # RELEASE-6 R6-17: the runner gate's admission of the run, the evaluator's reading leading where it exists
+    lead, leads = derive.verify_admission(events, v)
+    extra = {"verify_verdict": p.get("verdict"), "evaluator": ev, "blocking": _verify_blocks(p, lead), "evaluator_rule": derive.VERIFY_READING_RULE,
+             "evaluator_note": _evaluator_note(events, ev), "runner_gate": derive.runner_admission(events, v), "leads": leads,
+             "runner_rule": derive.RUNNER_ADMISSION_RULE,
              # UI-3 amendment 1 (UC-30): whose run the card lists -- the installer's check or the mission's verify
              "run_kind": "installer_check" if derive.is_installer_check(v) else "mission_verify", "against": p.get("against")}
     if d is None:

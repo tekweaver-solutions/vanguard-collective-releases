@@ -36,5 +36,8 @@
     "These are permission-layer rules, not a boundary. The A1 guard's own doctrine applies unchanged: string inspection of a tool call raises the cost of an accidental write and prevents nothing. Only the worktree and the sandbox make a path unreachable.",
 
     "EXCEPTION 1 IS STRICTER THAN IT READS, AND THAT IS THE DOCTRINE RATHER THAN A DEFECT. Edit(.mission/evidence/session-*/**) is live at THIS layer, but an agent-side write to it is denied for every role by the protected-path set in the SEALED A1 guard, which this build may not modify -- measured through the real hook on both the file-tool and shell routes. It costs nothing operationally, because a worker's evidence session is written by the HOOKS, harness-side, and never by the worker's tool calls; an agent-writable evidence store would launder testimony as evidence, which is the whole point of that protected set. The allow stays so the closed set reads the same here as in K-3, and this residual is recorded so nobody reads either as a promise that a worker may write there. Amendment 15."
-  ]
+  ],
+
+  "_attribution_off": "RELEASE-6 R6-5 (register row 641): a dispatched worker's commit and pull request carry no attribution of the CLI -- no Co-Authored-By trailer, no generated-with line. The OBJECT form with both texts empty is the one written: the CLI's settings schema reads attribution as false, true or an object { commit, pr } in which an empty string hides the attribution, and an older CLI refuses the boolean form and then ignores the whole settings file, while the object form is read by both. This prevents; the runner also detects (WORKER-COMMIT-ATTRIBUTION), and a detected line is never rewritten by the machinery. That a real worker honours this key is witnessed at the operator's W-11, not by this file.",
+  "attribution": { "commit": "", "pr": "" }
 }

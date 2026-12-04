@@ -13362,6 +13362,62 @@ Check -Id 'R-58' -Title 'F-H3 (row 495 (6)): prune-worktrees -Remove over an emp
       -Ok $r58Ok -Detail $r58detail
 
 # =============================================================================================
+# R-59.. -- RELEASE-6 (1.3.4), the runner's members, each read through its pytest file under tools\tests\cli, which
+# drives the real runner (tools\lam\mission-dispatch.ps1) with stub seams over a mission root of its own
+# (tools\tests\cli\_runner_fx.py). One pytest run per member; a member whose file or interpreter is not in this checkout
+# SKIPS BY NAME (an installed framework ships no tools\tests).
+#   R-59  R6-4 (row 641, detect): a worker's commit carrying an attribution line is a named finding,
+#         WORKER-COMMIT-ATTRIBUTION -- every commit the worker made read whole, the handoff not placed, the run
+#         non-zero, the commits exactly as made; the control without the line ends "handoff valid", exit 0.
+#   R-60  R6-6 (row 649): the ADR-022 gate admitting a verify (PASS-DIB, driven with verify's real report shape) writes
+#         ONE verify_admitted line that names the verify by the dashboard's join identity (report_path and
+#         report_sha256, the verify_result line's source_path and sha256; against); unregistered nothing; a write that
+#         fails is said in one line and the decision stands.
+#   R-61  R6-3a (row 638, amendment 1 A5): the standalone handoff check tools\lam\handoff-check.ps1 applies the runner's
+#         own Get-HandoffProblems, lifted -- rejecting a copy of the smoke D-1b handoff with procedure_adherence
+#         "followed" in the runner's words, accepting the unchanged file -- and the runner, driven over a corpus, gives
+#         the same verdict and the same problem lines for every file.
+# =============================================================================================
+function Invoke-R6Member {
+    param([string]$Id, [string]$Title, [string]$File)
+    $f = Join-Path $repoRoot ('tools\tests\cli\' + $File)
+    # the framework venv (install.ps1's Python set), the interpreter WP-7's U-54 reads its pytest member with
+    $py = Join-Path $repoRoot 'tools\ui\.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { Check -Id $Id -Title $Title -Ok $false -Skipped -Detail "    SKIPPED BY NAME: tools\tests\cli\$File is not in this checkout (an installed framework ships no tools\tests)"; return }
+    if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { Check -Id $Id -Title $Title -Ok $false -Skipped -Detail "    SKIPPED BY NAME: no framework interpreter at tools\ui\.venv"; return }
+    $savedMp = [Environment]::GetEnvironmentVariable('PSModulePath', 'Process')
+    $savedBc = [Environment]::GetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', 'Process')
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath (Join-Path $repoRoot 'tools')
+    try {
+        [Environment]::SetEnvironmentVariable('PSModulePath', [NullString]::Value, 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', '1', 'Process')
+        $o = @(& $py -m pytest $f -q -rfE -p no:cacheprovider 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = $prevEap
+        [Environment]::SetEnvironmentVariable('PSModulePath', $savedMp, 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', $savedBc, 'Process')
+    }
+    $tail = @($o | Where-Object { $_ -match '(passed|failed|error|^FAILED|^ERROR)' })
+    Check -Id $Id -Title $Title -Ok ($code -eq 0) -Detail ("    pytest exit $code over tools\tests\cli\$File`n" + (($tail | ForEach-Object { "      $_" }) -join "`n"))
+}
+try {
+    Invoke-R6Member -Id 'R-59' -File 'test_worker_attribution.py' `
+        -Title 'R6-4 (row 641): a worker commit carrying an attribution line (Co-Authored-By: in any letter case, or a line naming noreply@anthropic.com or "Generated with [Claude Code]") is the named finding WORKER-COMMIT-ATTRIBUTION -- every worker commit read whole, the handoff not placed, the run non-zero, the commits as made; without the line, "handoff valid", exit 0'
+} catch { Check -Id 'R-59' -Title 'R6-4 (row 641)' -Ok $false -Detail ("    THREW: " + $_.Exception.Message) }
+try {
+    Invoke-R6Member -Id 'R-60' -File 'test_verify_admitted.py' `
+        -Title 'R6-6 (row 649): the ADR-022 gate admitting a verify (PASS-DIB) writes ONE verify_admitted line naming that verify by the identity the dashboard joins by (report_path, report_sha256 = the verify_result line''s source_path, sha256; against), word PASS-DIB, exit_code, admits true, admitted = refused_by, by runner-gate, dispatch_id -- valid under the mission-event schema; unregistered nothing; a failed write never changes the decision'
+} catch { Check -Id 'R-60' -Title 'R6-6 (row 649)' -Ok $false -Detail ("    THREW: " + $_.Exception.Message) }
+try {
+    Invoke-R6Member -Id 'R-61' -File 'test_handoff_check.py' `
+        -Title 'R6-3a (row 638): tools\lam\handoff-check.ps1 applies the runner''s own Get-HandoffProblems (lifted, never restated) to one handoff file -- exit 1 with the runner''s problem lines on a D-1b copy with procedure_adherence "followed", exit 0 on the unchanged file -- and the runner driven over a corpus gives the same verdict and lines for every file'
+} catch { Check -Id 'R-61' -Title 'R6-3a (row 638)' -Ok $false -Detail ("    THREW: " + $_.Exception.Message) }
+
+# =============================================================================================
 if (-not $KeepSandbox) {
     try { Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction Stop } catch { }
 }

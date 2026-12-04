@@ -2753,6 +2753,66 @@ if ($closedGateOutcomes -notcontains $gateOutcome) {
     Write-Line "  No worker was spawned."
     exit 2
 }
+# RELEASE-6 R6-6 (register row 649): THE GATE'S ADMISSION OF A VERIFY IS A FEED LINE, verify_admitted. Before it, the
+# feed held the verify's own verify_result (gate REFUSE, exit 1) and nothing saying this gate admitted it, so a reader of
+# the feed saw a refusing verify and a dispatch that proceeded anyway. ONE line, written when PASS-DIB admits (below, past
+# the refusal that needs a suite_command). It names the verify it admitted by the identity the dashboard already joins an
+# evaluator's reading to a verify_result by (tools/ui/derive.py verify_reading): report_path and report_sha256, derived
+# from verify's printed report by the evaluator's own function (goal-verdict-event.ps1 Get-GoalVerdictRunIdentity) and so
+# equal to that verify_result line's source_path and sha256 -- null where not held, and then it joins none; against, the
+# artifact verify ran against, relative to the root as verify writes it. The join is by that identity, never by place on
+# the feed. Its source is the dispatch artifact this run is running. Through Invoke-MissionTelemetry, the sealed writer
+# unedited: an unregistered checkout gets nothing. A line that could not be written is said in one line; the gate's
+# decision is already taken and nothing here changes it.
+function Send-LamVerifyAdmittedLine {
+    param([object]$Verdict, [int]$ExitCode, [string]$VerifyText, [string]$Against)
+    try {
+        $lib = Join-Path $PSScriptRoot '..\evidence-hooks-next\hooks\lib\evidence-common.ps1'
+        $tm  = Join-Path $PSScriptRoot 'mission-telemetry.ps1'
+        $gv  = Join-Path $PSScriptRoot 'goal-verdict-event.ps1'
+        if (-not (Test-Path -LiteralPath $lib -PathType Leaf)) { return '' }
+        $isStream = & { param($L, $R) . $L; Test-MissionTelemetryStream -Root $R } $lib $MissionRoot
+        if (-not $isStream) { return '' }
+        foreach ($f in @($tm, $gv)) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return "tools\lam\$(Split-Path -Leaf $f) is not beside the runner" } }
+        . $tm
+        . $gv
+        $ident = Get-GoalVerdictRunIdentity -Root $MissionRoot -VerifyText $VerifyText
+        $againstRel = $Against
+        if ($Against) { $r = Get-GoalVerdictRelPath -Root $MissionRoot -Path $Against; if ($r) { $againstRel = $r } }
+        $dispatchSrc = Join-Path $MissionRoot ".mission\dispatches\$Dispatch.yaml"
+        $payload = [ordered]@{
+            report_path   = $ident.report_path
+            report_sha256 = $ident.report_sha256
+            against       = $(if ($againstRel) { [string]$againstRel } else { $null })
+            word          = 'PASS-DIB'
+            exit_code     = $ExitCode
+            admits        = $true
+            admitted      = @($Verdict.admitted | ForEach-Object { [string]$_ })
+            by            = 'runner-gate'
+            dispatch_id   = $Dispatch
+        }
+        Invoke-MissionTelemetry -Root $MissionRoot -Verb 'mission-dispatch' -Events @(@{ Kind = 'verify_admitted'; Payload = $payload; SourcePath = $dispatchSrc })
+        # Invoke-MissionTelemetry returns nothing and never throws: the line is looked for on the feed's tail.
+        $feed = Join-Path $MissionRoot '.mission-runtime\telemetry\events.jsonl'
+        if (Test-Path -LiteralPath $feed -PathType Leaf) {
+            $fs = [System.IO.File]::Open($feed, 'Open', 'Read', 'ReadWrite')
+            try {
+                $len = $fs.Length; $take = [Math]::Min($len, 1MB)
+                $null = $fs.Seek($len - $take, 'Begin')
+                $buf = New-Object byte[] $take; $got = 0
+                while ($got -lt $take) { $n = $fs.Read($buf, $got, $take - $got); if ($n -le 0) { break }; $got += $n }
+            } finally { $fs.Dispose() }
+            $tail = [System.Text.Encoding]::UTF8.GetString($buf, 0, $got)
+            foreach ($ln in @($tail -split "`n")) {
+                if ($ln -notmatch '"verify_admitted"') { continue }
+                try { $o = $ln | ConvertFrom-Json } catch { continue }
+                if (($o.kind -ceq 'verify_admitted') -and ($o.payload.dispatch_id -ceq $Dispatch) -and ($o.payload.report_sha256 -eq $ident.report_sha256)) { return '' }
+            }
+        }
+        return "no such line is on the feed after the write (its cause, where the emitter knew it, is in this dispatch's hook-errors.log)"
+    } catch { return (([string]$_.Exception.Message) -replace '\s*[\r\n]+\s*', ' ') }
+}
+
 if ($vv.verdict -eq 'PASS-DIB') {
     # R-1 as amended: THE TALLY RULE BINDS ADMITTED SUITE SUBJECTS, AND ONLY THEM.
     # A suite member among the admitted subjects is what needs a runner-observed tally, so a suite
@@ -2773,6 +2833,9 @@ if ($vv.verdict -eq 'PASS-DIB') {
     $verifyAdvance   = $vv.advance
     $verifyRepair    = $vv.declared_repair
     Write-Line "mission-dispatch: ADR-022 gate -- PASS-DIB. Admitted: $($verifyAdmission -join ', ')"
+    # R6-6: the admission's feed line (Send-LamVerifyAdmittedLine, above). Said only when it could not be written.
+    $vaWhy = Send-LamVerifyAdmittedLine -Verdict $vv -ExitCode $verifyExit -VerifyText $verifyText -Against $against
+    if ($vaWhy) { Write-Line "mission-dispatch: this admission's verify_admitted line could not be written to the feed ($vaWhy); the gate's decision stands." }
     # SAME GRAMMAR AS THE LINE ABOVE, AND IT NAMES THE IDS. An admission line that said only
     # "admitted by declared repair" would leave the one fact an operator needs -- WHICH failing test
     # this dispatch is now on the hook for -- to be recovered from the artifact.
@@ -3623,6 +3686,49 @@ if ($workerCwdDenial) {
     Close-RunRecordBeforeRefusal
     Deny-Dispatch $workerCwdDenial
 }
+# RELEASE-6 R6-1 (row 651): A DISPATCH GATE THE RUNNER CONSUMES IS SHOWN CONSUMED ON THE FEED. The settle, which writes
+# gate_consumed for every other consume, refuses dispatch gates (ruling (i) routes them here), so the stamp below is
+# their only consume and the line is the runner's to write: ONE gate_consumed, at the FIRST spawn under the gate only,
+# read off the stamped gate by the sealed Write-MissionGateEvent through tools\lam\mission-telemetry.ps1 (gate_id the
+# gate's base name, as at its mint; consumed_at the stamp). A checkout that is no telemetry stream gets nothing and is
+# told nothing. Whether the line reached the feed is read back from the feed itself, since the bridge returns nothing;
+# a line that did not is said in ONE line by the caller and never fails the dispatch. Returns '' or that line's reason.
+function Send-LamGateConsumedLine {
+    param([string]$GatePath, [string]$ConsumedAt)
+    try {
+        $lib = Join-Path $PSScriptRoot '..\evidence-hooks-next\hooks\lib\evidence-common.ps1'
+        $tm  = Join-Path $PSScriptRoot 'mission-telemetry.ps1'
+        if (-not (Test-Path -LiteralPath $lib -PathType Leaf)) { return '' }
+        $isStream = & { param($L, $R) . $L; Test-MissionTelemetryStream -Root $R } $lib $MissionRoot
+        if (-not $isStream) { return '' }
+        if (-not (Test-Path -LiteralPath $tm -PathType Leaf)) { return "tools\lam\mission-telemetry.ps1 is not beside the runner" }
+        . $tm
+        Invoke-MissionTelemetry -Root $MissionRoot -Verb 'mission-dispatch' -Events @(@{ Kind = 'gate_consumed'; GatePath = $GatePath })
+        # the gate_id the sealed writer gives the line, read by the writer's own scalar reader (evidence-common.ps1,
+        # Write-MissionGateEvent): the gate's push_id where it records one, else its file name
+        # (PowerShell names are case-blind: the script block's id is $pushId, never a name that could be its path's)
+        $gateId = & { param($Library, $Gate) . $Library
+            $pushId = Get-MissionTelemetryScalar -Text ([System.IO.File]::ReadAllText($Gate)) -Key 'push_id'
+            if ($pushId) { $pushId } else { [System.IO.Path]::GetFileNameWithoutExtension($Gate) } } $lib $GatePath
+        $feed = Join-Path $MissionRoot '.mission-runtime\telemetry\events.jsonl'
+        if (-not (Test-Path -LiteralPath $feed -PathType Leaf)) { return "the feed .mission-runtime\telemetry\events.jsonl does not exist" }
+        $fs = [System.IO.File]::Open($feed, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $take = [Math]::Min([long]1048576, $fs.Length)
+            $null = $fs.Seek(-$take, [System.IO.SeekOrigin]::End)
+            $buf = New-Object byte[] $take
+            $got = 0
+            while ($got -lt $take) { $n = $fs.Read($buf, $got, $take - $got); if ($n -le 0) { break }; $got += $n }
+        } finally { $fs.Dispose() }
+        foreach ($ln in ([System.Text.Encoding]::UTF8.GetString($buf, 0, $got) -split "`n")) {
+            if ($ln.IndexOf('"gate_consumed"') -lt 0) { continue }
+            try { $o = $ln | ConvertFrom-Json } catch { continue }
+            if (($o.kind -ceq 'gate_consumed') -and ([string]$o.payload.gate_id -ceq $gateId) -and ([string]$o.payload.consumed_at -ceq $ConsumedAt)) { return '' }
+        }
+        return "no such line is on the feed after the write (its cause, where the emitter knew it, is in this dispatch's hook-errors.log)"
+    } catch { return (([string]$_.Exception.Message) -replace '\s*[\r\n]+\s*', ' ') }
+}
+
 # THE STAMP (operator ruling (i)). Taken HERE, the last thing before the worker starts, so every
 # earlier refusal leaves the gate untouched, and decided again under the gate's exclusive handle.
 # A refusal now comes after .started, so the run record closes first, in the run record's order. An
@@ -3649,6 +3755,10 @@ if ($null -ne $dgEarly) {
     }
     $dgStampAct = if ($dgStamp.first) { 'CONSUMED by this spawn' } else { 'this spawn recorded' }
     Write-Line "mission-dispatch: dispatch gate $(Split-Path -Leaf $dgStamp.gate_path) -- $dgStampAct, seq $($dgStamp.spawn_seq) of $($dgStamp.count), consumed_at $($dgStamp.consumed_at)"
+    if ($dgStamp.first) {
+        $dgLineWhy = Send-LamGateConsumedLine -GatePath $dgStamp.gate_path -ConsumedAt ([string]$dgStamp.consumed_at)
+        if ($dgLineWhy) { Write-Line "mission-dispatch: dispatch gate $(Split-Path -Leaf $dgStamp.gate_path) -- its gate_consumed line could not be written to the feed ($dgLineWhy); the gate stays consumed and the spawn stands." }
+    }
 }
 try {
     if ($WorkerCommand) {
@@ -3967,6 +4077,43 @@ function Send-LamDispatchSnapshot {
     } catch { }
 }
 
+# RELEASE-6 R6-4 (register row 641, detect): THE WORKER'S COMMITS ARE READ WHOLE BEFORE ITS HANDOFF IS PLACED. Row 641:
+# nothing in the installed machinery detected an attribution trailer on a dispatched worker's commit -- the runner read
+# the tree's tip, a diffstat and an ancestry, never a message, and a trailered commit ended "handoff valid", exit 0. Every
+# commit the worker made -- the tree's commits from the tip it stood at before the spawn (worktree_base_observed) to its
+# tip now -- is read by `git cat-file commit`, and its message, every line, is held to the attribution forms: a line
+# beginning Co-Authored-By: in any letter case, or a line naming noreply@anthropic.com or "Generated with [Claude Code]".
+# A commit carrying one is a named finding, WORKER-COMMIT-ATTRIBUTION: the worktree handoff is not placed, and the run is
+# rejected through $handoffProblems (rc 3). THE COMMITS STAY EXACTLY AS MADE (operator ruling (v)): nothing here
+# rewrites, amends, resets or removes one. Commits that cannot be read are no pass either: that is said under its own
+# name and rejects the same way. A dispatch with no tree, or no recorded starting tip, made no commit this can read.
+$script:WorkerAttributionRx = '(?i)^[ \t]*co-authored-by:|noreply@anthropic\.com|generated with \[claude code\]'
+function Get-LamWorkerCommitAttribution {
+    $out = [pscustomobject]@{ read = 0; found = @(); unread = '' }
+    if ((-not $worktreeMade) -or (-not $worktreeBaseObserved) -or (-not (Test-Path -LiteralPath $worktreePath))) { return $out }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $list = @(& git -C $worktreePath rev-list "$worktreeBaseObserved..HEAD" 2>&1 | ForEach-Object { "$_".Trim() })
+        if ($LASTEXITCODE -ne 0) { $out.unread = "git rev-list $worktreeBaseObserved..HEAD in the tree failed ($LASTEXITCODE): $($list -join ' ')"; return $out }
+        foreach ($sha in @($list | Where-Object { $_ -match '^[0-9a-f]{40,64}$' })) {
+            $raw = @(& git -C $worktreePath cat-file commit $sha 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -ne 0) { $out.unread = "git cat-file commit $sha failed ($LASTEXITCODE)"; return $out }
+            $out.read++
+            $inBody = $false
+            foreach ($ln in $raw) {
+                if (-not $inBody) { if ($ln -eq '') { $inBody = $true }; continue }
+                if ($ln -match $script:WorkerAttributionRx) { $out.found += [pscustomobject]@{ sha = $sha; line = $ln.Trim() } }
+            }
+        }
+    } catch {
+        $out.unread = [string]$_.Exception.Message
+    } finally { $ErrorActionPreference = $prevEap }
+    return $out
+}
+$workerAttribution = Get-LamWorkerCommitAttribution
+$workerAttributionBlocks = (@($workerAttribution.found).Count -gt 0) -or [bool]$workerAttribution.unread
+
 $handoffPlacedFrom = $null
 $handoffPlacedSha  = $null
 $handoffPlacedTime = $null
@@ -3974,7 +4121,11 @@ $placementProblems = @()
 if ($worktreeMade) {
     $wtHandoffPath = Join-Path $worktreePath ".mission\dispatches\$Dispatch.handoff.yaml"
 }
-if ((-not (Test-Path -LiteralPath $handoffPath)) -and $wtHandoffPath -and (Test-Path -LiteralPath $wtHandoffPath)) {
+if ($workerAttributionBlocks -and (-not (Test-Path -LiteralPath $handoffPath)) -and $wtHandoffPath -and (Test-Path -LiteralPath $wtHandoffPath)) {
+    Write-Line "mission-dispatch: a handoff was found in the WORKTREE and was NOT placed -- the worker's commits carry an attribution line (WORKER-COMMIT-ATTRIBUTION, below)."
+    Write-Line "    at $wtHandoffPath"
+    $placementProblems += "the worktree handoff at $wtHandoffPath was not placed: the worker's commits carry an attribution line"
+} elseif ((-not (Test-Path -LiteralPath $handoffPath)) -and $wtHandoffPath -and (Test-Path -LiteralPath $wtHandoffPath)) {
     $wtProblems = @(Get-HandoffProblems -Path $wtHandoffPath)
     if ($wtProblems.Count -gt 0) {
         # NOT PLACED, AND SAID SO. The rejection now names the path the handoff actually occupies,
@@ -4037,6 +4188,19 @@ if (-not (Test-Path -LiteralPath $handoffPath)) {
     }
 } else {
     $handoffProblems += @(Get-HandoffProblems -Path $handoffPath)
+}
+# R6-4: the finding, said and carried into the rejection (above, where the worker's commits were read).
+if (@($workerAttribution.found).Count -gt 0) {
+    $waShas = @($workerAttribution.found | ForEach-Object { $_.sha } | Select-Object -Unique)
+    Write-Line "mission-dispatch: WORKER-COMMIT-ATTRIBUTION -- $($waShas.Count) of the worker's $($workerAttribution.read) commit(s) carry an attribution line; the handoff is not placed and this run is NOT a success."
+    foreach ($waFind in @($workerAttribution.found)) {
+        Write-Line "    commit $($waFind.sha): $($waFind.line)"
+        $handoffProblems += "WORKER-COMMIT-ATTRIBUTION: commit $($waFind.sha) carries an attribution line: $($waFind.line)"
+    }
+    Write-Line "  The commits stay exactly as made: the runner rewrites, amends and removes none of them."
+} elseif ($workerAttribution.unread) {
+    Write-Line "mission-dispatch: WORKER-COMMITS-UNREAD -- the worker's commits could not be read whole ($($workerAttribution.unread)); the handoff is not placed and this run is NOT a success."
+    $handoffProblems += "WORKER-COMMITS-UNREAD: the worker's commits could not be read for an attribution line: $($workerAttribution.unread)"
 }
 
 # --- the strict-YAML verdict is announced under its own name -------------------
